@@ -81,7 +81,11 @@ end
 function ns.OverhealReport()
   ns.Print(Line(fight, "Last fight"))
   ns.Print(Line(session, "This session"))
-  ns.Print("|cff8a8a8aOnly your direct heals; HoT ticks and heals hidden by the game aren't counted.|r")
+  if ns.overhealFromLog then
+    ns.Print("|cff8a8a8aExact numbers from your Combat Log chat tab: all your heals, HoT ticks included.|r")
+  else
+    ns.Print("|cff8a8a8aEstimate from your direct heals only. For exact numbers keep a Combat Log chat tab open (it can sit behind General).|r")
+  end
 end
 
 local ev = CreateFrame("Frame")
@@ -107,6 +111,8 @@ ev:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
     local g = GUIDOf(unit)
     local l = g and landing[g]
     if not (l and GetTime() - l.t < 0.4) then Snapshot(unit) end
+  elseif ns.overhealFromLog then
+    return -- the Combat Log tab gives exact numbers; skip the estimate below
   elseif event == "UNIT_SPELLCAST_SENT" then
     sentTarget = Readable(a2)
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -152,3 +158,54 @@ ev:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
     C_Timer.After(0.5, function() if UnitExists(unit) then Snapshot(unit) end end)
   end
 end)
+
+---------------------------------------------------------------------------
+-- Exact numbers from the Combat Log chat tab. The game itself prints
+-- "Your Holy Binding healed You 66 Holy. (343 Overhealed)" there; Lumen
+-- reads those lines as they're added (it never registers the combat log
+-- event itself, which Forever blocks). Needs a Combat Log tab that shows
+-- your own actions; English client text.
+---------------------------------------------------------------------------
+local function Num(v) return tonumber((v or ""):gsub("[^%d]", "")) end
+local function Plain(t)
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  t = t:gsub("|H.-|h(.-)|h", "%1")
+  return t
+end
+local function FromLog(_, text)
+  local db = ns.db
+  if not db or db.overheal == false then return end
+  text = Readable(text)
+  if type(text) ~= "string" or not text:find("Overheal", 1, true) and not text:find("heal", 1, true) then return end
+  local t = Plain(text)
+  local spell, rest = t:match("^Your (.-) critically healed (.+)$")
+  if not spell then spell, rest = t:match("^Your (.-) healed (.+)$") end
+  if not spell then return end
+  local eff = Num(rest:match("([%d,%.]+) %a+%.") or rest:match("([%d,%.]+)"))
+  if not eff then return end
+  local over = Num(rest:match("%(([%d,%.]+) [Oo]verheal")) or 0
+  ns.overhealFromLog = true
+  for _, s in ipairs({ fight, session }) do
+    s.total, s.over, s.casts = s.total + eff + over, s.over + over, s.casts + 1
+  end
+end
+
+local hooked = {}
+local function HookFrames()
+  for i = 1, (NUM_CHAT_WINDOWS or 10) do
+    local f = _G["ChatFrame" .. i]
+    if f and not hooked[f] and f.AddMessage then
+      hooked[f] = true
+      hooksecurefunc(f, "AddMessage", FromLog)
+    end
+  end
+  local cl = _G.COMBATLOG
+  if cl and not hooked[cl] and cl.AddMessage then
+    hooked[cl] = true
+    hooksecurefunc(cl, "AddMessage", FromLog)
+  end
+end
+local hk = CreateFrame("Frame")
+hk:RegisterEvent("PLAYER_LOGIN")
+hk:RegisterEvent("ADDON_LOADED")
+hk:SetScript("OnEvent", function() pcall(HookFrames) end)
