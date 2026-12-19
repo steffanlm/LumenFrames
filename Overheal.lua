@@ -14,11 +14,14 @@ for _, n in ipairs({ "Heal", "Lesser Heal", "Greater Heal", "Flash Heal", "Bindi
   "Swiftmend", "Nourish", "Penance", "Desperate Prayer", "Lay on Hands", "Riptide", "Healing Surge",
   "Holy Word: Serenity", "Word of Glory" }) do DIRECT[n] = true end
 
-local fight = { total = 0, over = 0, casts = 0, unmeasured = 0, start = 0 }
-local session = { total = 0, over = 0, casts = 0, unmeasured = 0 }
-local missing = {}   -- unit token -> last readable missing health
-local landing = {}   -- unit token -> { t = when your heal landed, spell = name }
+local function NewStats() return { total = 0, over = 0, casts = 0, unmeasured = 0, start = GetTime(),
+  seen = 0, noSpell = 0, noHealth = 0, noAmount = 0, noLand = 0 } end
+local fight, session = NewStats(), NewStats()
+local missing = {}   -- GUID -> last readable missing health
+local landing = {}   -- GUID -> { t = when your heal landed, spell = name, missing = before }
 local sentTarget
+local function GUIDOf(u) return u and Readable(UnitGUID(u)) end
+local function Both(k) fight[k], session[k] = fight[k] + 1, session[k] + 1 end
 
 local function SpellName(id)
   id = Readable(id)
@@ -44,8 +47,10 @@ local function UnitByName(name)
 end
 
 local function Snapshot(unit)
+  local g = GUIDOf(unit)
+  if not g then return end
   local hp, max = Readable(UnitHealth(unit)), Readable(UnitHealthMax(unit))
-  if hp and max then missing[unit] = max - hp else missing[unit] = nil end
+  if type(hp) == "number" and type(max) == "number" then missing[g] = max - hp else missing[g] = nil end
 end
 
 local function Short(v)
@@ -54,11 +59,22 @@ local function Short(v)
 end
 
 local function Line(t, label)
-  if t.casts == 0 and t.unmeasured == 0 then return label .. ": no heals of yours measured." end
+  if t.casts == 0 and t.unmeasured == 0 then
+    if t.noSpell > 0 then
+      return label .. (": no heals measured. %d of your casts had their spell hidden by the game."):format(t.noSpell)
+    end
+    return label .. ": no heals of yours measured."
+  end
   local pct = t.total > 0 and (t.over / t.total * 100) or 0
   local s = ("%s: %s healed, %s overheal (|cffffd100%d%%|r) over %d heals"):format(label,
     Short(t.total), Short(t.over), math.floor(pct + 0.5), t.casts)
-  if t.unmeasured > 0 then s = s .. (", |cff8a8a8a%d not measurable|r"):format(t.unmeasured) end
+  if t.unmeasured > 0 then
+    local why = {}
+    if t.noHealth > 0 then why[#why + 1] = t.noHealth .. " health hidden" end
+    if t.noAmount > 0 then why[#why + 1] = t.noAmount .. " heal number hidden" end
+    if t.noLand > 0 then why[#why + 1] = t.noLand .. " no heal number seen" end
+    s = s .. (", |cff8a8a8a%d not measurable (%s)|r"):format(t.unmeasured, table.concat(why, ", "))
+  end
   return s .. "."
 end
 
@@ -79,49 +95,60 @@ ev:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
   local db = ns.db
   if not db or db.overheal == false then return end
   if event == "PLAYER_REGEN_DISABLED" then
-    fight = { total = 0, over = 0, casts = 0, unmeasured = 0, start = GetTime() }
+    fight = NewStats()
   elseif event == "PLAYER_REGEN_ENABLED" then
-    if db.overhealChat ~= false and (fight.casts > 0 or fight.unmeasured > 0) and GetTime() - fight.start > 3 then
+    if db.overhealChat ~= false and (fight.casts > 0 or fight.unmeasured > 0 or fight.noSpell > 0)
+      and GetTime() - fight.start > 3 then
       ns.Print(Line(fight, "Fight"))
     end
   elseif event == "UNIT_HEALTH" then
     -- Keep the last readable "missing health" for everyone. A heal that just
     -- landed updates health right after its number, so skip that moment.
-    local l = landing[unit]
+    local g = GUIDOf(unit)
+    local l = g and landing[g]
     if not (l and GetTime() - l.t < 0.4) then Snapshot(unit) end
   elseif event == "UNIT_SPELLCAST_SENT" then
     sentTarget = Readable(a2)
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    local click = ns.lastClickCast
+    local fresh = click and GetTime() - (click.t or 0) < 2
     local name = SpellName(a3)
-    if not name and ns.pendingCast and GetTime() - (ns.pendingCast.t or 0) < 2 then name = ns.pendingCast.spell end
-    if not name or not DIRECT[name] then return end
-    local u = (ns.pendingCast and GetTime() - (ns.pendingCast.t or 0) < 2 and ns.pendingCast.unit)
-      or UnitByName(sentTarget) or (UnitExists("target") and "target") or "player"
-    landing[u] = { t = GetTime(), spell = name, missing = missing[u] }
+    if not name then
+      if fresh then name = click.spell else Both("noSpell") return end
+    end
+    if not DIRECT[name] then return end
+    Both("seen")
+    local u = (fresh and click.spell == name and click.unit)
+      or UnitByName(sentTarget) or (UnitExists("target") and Readable(UnitIsFriend("player", "target")) and "target") or "player"
+    if fresh then ns.lastClickCast = nil end
+    local g = GUIDOf(u)
+    if not g then Both("unmeasured") Both("noHealth") return end
+    -- The last reading from before the heal; read now only if there's none.
+    if missing[g] == nil then Snapshot(u) end
+    local l = { t = GetTime(), spell = name, missing = missing[g] }
+    landing[g] = l
     -- Heals with a travel time land a moment later; give it a second.
     C_Timer.After(1.2, function()
-      local l = landing[u]
-      if l and l.t and GetTime() - l.t >= 1.1 and not l.done then
-        fight.unmeasured, session.unmeasured = fight.unmeasured + 1, session.unmeasured + 1
-        landing[u] = nil
+      if landing[g] == l and not l.done then
+        Both("unmeasured") Both("noLand")
+        landing[g] = nil
       end
     end)
   elseif event == "UNIT_COMBAT" then
-    local l = landing[unit]
-    if not l or l.done or GetTime() - l.t > 1.1 then return end
     if Readable(a2) ~= "HEAL" then return end
+    local g = GUIDOf(unit)
+    local l = g and landing[g]
+    if not l or l.done or GetTime() - l.t > 1.1 then return end
     l.done = true
-    landing[unit] = nil
+    landing[g] = nil
     local amount = Readable(a4)
     local miss = l.missing
-    if not amount or not miss then
-      fight.unmeasured, session.unmeasured = fight.unmeasured + 1, session.unmeasured + 1
-      return
-    end
+    if type(amount) ~= "number" then Both("unmeasured") Both("noAmount") return end
+    if type(miss) ~= "number" then Both("unmeasured") Both("noHealth") return end
     local over = math.max(0, amount - math.max(0, miss))
     for _, t in ipairs({ fight, session }) do
       t.total, t.over, t.casts = t.total + amount, t.over + over, t.casts + 1
     end
-    C_Timer.After(0.5, function() Snapshot(unit) end)
+    C_Timer.After(0.5, function() if UnitExists(unit) then Snapshot(unit) end end)
   end
 end)

@@ -202,7 +202,10 @@ local function ApplyTo(btn)
       else
         spell = m[button]
       end
-      if spell then ns.pendingCast = { spell = spell, unit = self.unit or self:GetAttribute("unit"), t = GetTime() } end
+      if spell then
+        ns.pendingCast = { spell = spell, unit = self.unit or self:GetAttribute("unit"), t = GetTime() }
+        ns.lastClickCast = ns.pendingCast -- Tracker clears pendingCast; Overheal reads this copy
+      end
     end)
   end
 end
