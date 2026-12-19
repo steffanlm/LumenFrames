@@ -258,7 +258,9 @@ function ns.DebugMissing(unit)
     if not ok or not a then break end
     local n = Readable(a.name)
     if n then have[n] = true else hidden = hidden + 1 end
-    P(("  buff %d: %s (id %s, icon %s)"):format(i, tostring(n or "hidden"), tostring(Readable(a.spellId)), tostring(Readable(a.icon))))
+    local exp = Readable(a.expirationTime)
+    local left = (type(exp) == "number" and exp > 0) and ("%d s left"):format(math.floor(exp - GetTime())) or ("timer " .. tostring(exp == nil and "hidden" or "none"))
+    P(("  buff %d: %s (id %s, %s)"):format(i, tostring(n or "hidden"), tostring(Readable(a.spellId)), left))
   end
   P(("Missing buffs on %s (%s): on=%s, in combat=%s, in your group=%s, hidden buffs=%d (any hidden = no reminder)"):format(
     unit, tostring(Readable(UnitName(unit))), tostring(ns.db.missingBuffs), tostring(InCombatLockdown()),

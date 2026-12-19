@@ -879,7 +879,7 @@ local SECTIONS = {
       tip = "Grey icons on their frame. Every rank and the group version (Prayer of...) count as having it." },
     { "check", "missingExpiring", "Also flash the icon when one of your buffs is about to run out", "refresh",
       tip = "Player and party frames, out of combat (the game hides buff timers in combat)." },
-    { "slider", "missingExpireSecs", "Start flashing this many seconds before it runs out", "refresh", min = 10, max = 300, step = 5,
+    { "slider", "missingExpireSecs", "Start flashing this many seconds before it runs out", "refresh", min = 10, max = 600, step = 10,
       enabledIf = function() return ns.db.missingExpiring ~= false end },
     { "check", "missingFort", "Fortitude", "refresh" },
     { "check", "missingSpirit", "Divine Spirit", "refresh" },
