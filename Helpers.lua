@@ -700,3 +700,75 @@ anEv:SetScript("OnEvent", function(_, event)
     drinking = now
   end
 end)
+
+---------------------------------------------------------------------------
+-- Announce crowd control on you: "Silenced", "Polymorphed" (you can't heal)
+---------------------------------------------------------------------------
+-- Loss-of-control types that stop you casting heals.
+local CC_CAST = { SILENCE = "Silenced", PACIFYSILENCE = "Silenced", CONFUSE = "Polymorphed",
+  POSSESS = "Mind controlled", CHARM = "Mind controlled", SCHOOL_INTERRUPT = "Interrupted (locked out)" }
+local CC_OTHER = { STUN = "Stunned", STUN_MECHANIC = "Stunned", FEAR = "Feared", FEAR_MECHANIC = "Feared",
+  SLEEP = "Asleep" }
+-- Fallback when loss-of-control data is hidden: debuff names on you.
+local CC_NAMES = { { "^Polymorph", "Polymorphed" }, { "^Hex$", "Hexed" }, { "^Silence", "Silenced" },
+  { "^Counterspell", "Interrupted (locked out)" }, { "^Fear$", "Feared" }, { "^Psychic Scream", "Feared" },
+  { "^Howl of Terror", "Feared" }, { "^Intimidating Shout", "Feared" }, { "Mind Control", "Mind controlled" } }
+local lastCC = {}
+
+local function SayCC(text, secs)
+  local db = ns.db
+  if not db or db.announceCC == false then return end
+  if lastCC[text] and GetTime() - lastCC[text] < 6 then return end
+  lastCC[text] = GetTime()
+  local msg = text
+  if type(secs) == "number" and secs >= 1 and secs < 60 then msg = ("%s (%d s)"):format(text, math.floor(secs + 0.5)) end
+  Announce(msg .. " - can't heal")
+end
+
+local function CheckLOC()
+  local L = C_LossOfControl
+  if not L then return false end
+  local count = L.GetActiveLossOfControlDataCount and Readable(L.GetActiveLossOfControlDataCount())
+  if type(count) ~= "number" then return false end
+  for i = 1, count do
+    local ok, d = pcall(L.GetActiveLossOfControlData, i)
+    if ok and d then
+      local t = Readable(d.locType)
+      local text = t and (CC_CAST[t] or (ns.db.announceCCStun ~= false and CC_OTHER[t]))
+      if text then
+        local shown = Readable(d.displayText)
+        if type(shown) == "string" and shown ~= "" and t ~= "SCHOOL_INTERRUPT" then text = shown end
+        SayCC(text, Readable(d.duration))
+      end
+    end
+  end
+  return true
+end
+
+local function CheckDebuffs()
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HARMFUL")
+    if not ok or not a then break end
+    local n = Readable(a.name)
+    if type(n) == "string" then
+      for _, p in ipairs(CC_NAMES) do
+        if n:find(p[1]) and (p[2] ~= "Feared" or ns.db.announceCCStun ~= false) then
+          local exp = Readable(a.expirationTime)
+          SayCC(p[2], type(exp) == "number" and exp > 0 and (exp - GetTime()) or nil)
+        end
+      end
+    end
+  end
+end
+
+local ccEv = CreateFrame("Frame")
+for _, e in ipairs({ "LOSS_OF_CONTROL_ADDED", "LOSS_OF_CONTROL_UPDATE" }) do pcall(ccEv.RegisterEvent, ccEv, e) end
+ccEv:RegisterUnitEvent("UNIT_AURA", "player")
+ccEv:SetScript("OnEvent", function(_, event)
+  if not ns.db or ns.db.announceCC == false then return end
+  if event == "UNIT_AURA" then
+    if not ns.locWorks then CheckDebuffs() end
+  else
+    if CheckLOC() then ns.locWorks = true else CheckDebuffs() end
+  end
+end)
