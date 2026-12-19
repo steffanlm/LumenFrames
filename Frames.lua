@@ -164,7 +164,9 @@ function ns.MigrateTextSettings(db)
     if db[w .. "ThousandsSep"] == nil then db[w .. "ThousandsSep"] = db.thousandsSep or "." end
   end
   for kind, pre in pairs(OWN_KINDS) do
-    for _, keys in ipairs({ HEALTH_TEXT_KEYS, MANA_TEXT_KEYS }) do
+    -- Name keys too: each frame keeps its own value from now on, so changing
+    -- one frame (e.g. party role icons) never changes another.
+    for _, keys in ipairs({ HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS }) do
       for k in pairs(keys) do
         if db[pre .. k] == nil then db[pre .. k] = CopyValue(db[k]) end
       end
