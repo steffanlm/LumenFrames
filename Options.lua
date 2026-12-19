@@ -2070,7 +2070,7 @@ local function BuildWindow()
     end
     -- Grow the window when the open section's sub-tabs need the room, so
     -- the sidebar never runs past the bottom edge.
-    f:SetHeight(math.max(600, -y + 48 + 16))
+    f:SetHeight(math.max(600, -y + 48 + 36))
   end
   local results -- search results page (made below)
   local function Show(i)
