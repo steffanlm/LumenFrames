@@ -111,6 +111,7 @@ local PORTRAITS = { { "none", "None" }, { "portrait", "Character portrait" }, { 
 ---------------------------------------------------------------------------
 local BOTH, PLAYER, PARTY = "Both frames (player and party)", "Player frame only", "Party frames only"
 local TARGET, TOT = "Target frame only", "Target of target only"
+local PETS = "Pet frames only"
 local NAMEPLATES = "Enemy nameplates (added on top of Blizzard's)"
 local function H(text) return { "header", nil, text } end
 local ICONPOS = {
@@ -222,6 +223,7 @@ end
 local function NameTab(pre, corner, ...)
   local SHADOW = function(v) return ("%.1f"):format(v) end
   local t = {
+    Own(pre, { "check", "showName", "Show the name", "style" }),
     Own(pre, { "grid", "namePos", "Name line position (icons, level, name)", "style" }),
     Own(pre, { "slider", "nameX", "Nudge left / right", "style", min = -60, max = 60, step = 1 }),
     Own(pre, { "slider", "nameY", "Nudge down / up", "style", min = -30, max = 30, step = 1 }),
@@ -813,7 +815,7 @@ local SECTIONS = {
     { "color", "levelBadgeBorderColor", "Thin ring and gold line color", "player",
       tip = "Also the color of the \"Gold line\" frame border (Player / Target / Target of target > Frame)." },
   } },
-  { "Raid and pets", {
+  { "Raid", {
     H("Raid frames"),
     { "check", "raidFrames", "Use Lumen raid frames", "layout",
       tip = "Shown only in a raid; the party frames hide there. Unlock frames to drag them by their own bar." },
@@ -834,20 +836,42 @@ local SECTIONS = {
     { "slider", "raidMissingX", "Nudge left / right", "style", min = -100, max = 100, step = 1 },
     { "slider", "raidMissingY", "Nudge down / up", "style", min = -60, max = 60, step = 1 },
     { "slider", "raidMissingSize", "Size", "style", min = 8, max = 40, step = 1 },
-    H("Pet frames"),
-    { "check", "petFrames", "Show pet frames (hunter, warlock and yours)", "layout",
-      tip = "Small frames next to the party frames. Click casting works on them too." },
-    { "choice", "petPos", "Where", "layout", options = {
-      { "below", "Under the party frames" }, { "right", "Right of the party frames" } } },
-    { "slider", "petHeight", "Height", "layout", min = 12, max = 60, step = 1 },
-    { "slider", "petX", "Nudge left / right", "layout", min = -200, max = 200, step = 1 },
-    { "slider", "petY", "Nudge down / up", "layout", min = -200, max = 200, step = 1 },
-    { "slider", "petMaxDebuffs", "Debuff icons", "layout", min = 0, max = 4, step = 1 },
+    H("Pet frames: settings are on the Pets tab"),
+  } },
+  { "Pets", scope = PETS, subs = {
+    { "Frame", {
+      { "check", "petFrames", "Show pet frames (hunter, warlock and yours)", "layout",
+        tip = "Small frames next to the party frames. Click casting works on them too." },
+      { "choice", "petPos", "Where", "layout", options = {
+        { "below", "Under the party frames" }, { "right", "Right of the party frames" } } },
+      { "slider", "petHeight", "Height", "layout", min = 12, max = 60, step = 1 },
+      { "slider", "petX", "Nudge left / right", "layout", min = -200, max = 200, step = 1 },
+      { "slider", "petY", "Nudge down / up", "layout", min = -200, max = 200, step = 1 },
+    } },
+    { "Name", NameTab("pet_", "other") },
+    { "Health", HealthTab("pet_", OUTSIDE2, nil) },
+    { "Buffs and debuffs", {
+      { "check", "petShowDebuffs", "Show debuffs", "style" },
+      { "choice", "petDebuffPos", "Debuff position", "style", options = ICONPOS },
+      { "slider", "petDebuffX", "Debuffs: nudge left / right", "style", min = -100, max = 100, step = 1 },
+      { "slider", "petDebuffY", "Debuffs: nudge down / up", "style", min = -100, max = 100, step = 1 },
+      { "slider", "petMaxDebuffs", "Max debuffs", "style", min = 0, max = 4, step = 1 },
+      { "check", "petShowBuffs", "Show buffs (yours, like HoTs)", "style" },
+      { "choice", "petBuffPos", "Buff position", "style", options = ICONPOS },
+      { "slider", "petBuffX", "Buffs: nudge left / right", "style", min = -100, max = 100, step = 1 },
+      { "slider", "petBuffY", "Buffs: nudge down / up", "style", min = -100, max = 100, step = 1 },
+      { "slider", "petMaxBuffs", "Max buffs", "style", min = 0, max = 6, step = 1 },
+      { "slider", "petIconSize", "Icon size", "style", min = 8, max = 30, step = 1 },
+    } },
   } },
   { "Group helpers", {
     H("Missing buffs (out of combat)"),
     { "check", "missingBuffs", "Show buffs of yours a group member is missing", "refresh",
       tip = "Grey icons on their frame. Every rank and the group version (Prayer of...) count as having it." },
+    { "check", "missingExpiring", "Also flash the icon when one of your buffs is about to run out", "refresh",
+      tip = "Player and party frames, out of combat (the game hides buff timers in combat)." },
+    { "slider", "missingExpireSecs", "Start flashing this many seconds before it runs out", "refresh", min = 10, max = 300, step = 5,
+      enabledIf = function() return ns.db.missingExpiring ~= false end },
     { "check", "missingFort", "Fortitude", "refresh" },
     { "check", "missingSpirit", "Divine Spirit", "refresh" },
     { "check", "missingSpiritAll", "Spirit / Intellect also on players without mana", "refresh" },

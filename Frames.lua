@@ -96,13 +96,13 @@ local NAME_KEYS = { namePos = 1, nameX = 1, nameY = 1, nameSize = 1, levelSize =
   roleIconSize = 1, roleStripe = 1, showDpsIcon = 1, levelBadge = 1, levelBadgeSize = 1,
   levelBadgeX = 1, levelBadgeY = 1, levelBadgeStyle = 1, portraitGoldRing = 1, portraitRingThickness = 1, levelBadgeGridPos = 1, classBadgeGridPos = 1, classBadge = 1, classBadgeSize = 1, classBadgeX = 1, classBadgeY = 1,
   raidIcon = 1, raidIconPos = 1, raidIconGridPos = 1, raidIconSize = 1, raidIconX = 1, raidIconY = 1,
-  missingPos = 1, missingX = 1, missingY = 1, missingSize = 1 }
+  missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1 }
 ns.HEALTH_TEXT_KEYS, ns.MANA_TEXT_KEYS, ns.NAME_KEYS = HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS
-local OWN_KINDS = { player = "player_", target = "target_", tot = "tot_" }
+local OWN_KINDS = { player = "player_", target = "target_", tot = "tot_", pet = "pet_" }
 ns.OWN_KINDS = OWN_KINDS
 local views = {}
 local function TDB(btn)
-  local pre = OWN_KINDS[btn.kind or (btn.isPlayer and "player") or ""]
+  local pre = OWN_KINDS[btn.kind or (btn.isPlayer and "player") or (btn.isPet and "pet") or ""]
   if not pre then return ns.db end
   local v = views[pre]
   if not v then
@@ -182,6 +182,7 @@ local function ComputeCfg(btn)
   local k = btn.kind or (btn.isPlayer and "player" or "party")
   c.kind = k
   c.dx, c.dy, c.bx, c.by = 0, 0, 0, 0
+  c.debuffSize, c.buffSize = nil, nil
   local tdb = TDB(btn)
   c.textPos, c.textX, c.textY = tdb.healthTextPos, tdb.healthTextX, tdb.healthTextY
   c.textSize = nil
@@ -227,8 +228,11 @@ local function ComputeCfg(btn)
     elseif btn.isPet then
       c.height, c.powerHeight, c.portrait = db.petHeight or 22, 0, "none"
       c.power = "none"
-      c.maxDebuffs = db.petMaxDebuffs or 2
-      c.maxBuffs = 0
+      c.maxDebuffs = db.petShowDebuffs ~= false and (db.petMaxDebuffs or 2) or 0
+      c.maxBuffs = db.petShowBuffs and (db.petMaxBuffs or 2) or 0
+      c.debuffPos, c.buffPos = db.petDebuffPos or "inside", db.petBuffPos or "right"
+      c.dx, c.dy, c.bx, c.by = db.petDebuffX or 0, db.petDebuffY or 0, db.petBuffX or 0, db.petBuffY or 0
+      c.debuffSize, c.buffSize = db.petIconSize, db.petIconSize
       c.splitBuffs = false
     end
   end
@@ -1159,6 +1163,7 @@ local function LayoutNameLine(btn, healthOutside)
   local iy = pos:find("TOP") and -3 or pos:find("BOTTOM") and 3 or 0
   local P = (btn.cfg or ComputeCfg(btn)).big
   ns.NameFont(btn.name, db.nameSize, db.nameOutline ~= false and "OUTLINE" or "")
+  btn.name:SetAlpha(db.showName == false and 0 or 1)
   btn.level:SetFont(STANDARD_TEXT_FONT, db.levelSize, "")
   -- Optional soft shadow on the letters of the name and level.
   ns.TextShadow(btn.name, db.nameShadow, db)
@@ -1416,11 +1421,11 @@ function ns.RestyleButton(btn)
   local dpos, bpos = c.debuffPos, c.buffPos
   if dpos == "free" and not btn.debuffAnchor then dpos = "below" end
   if bpos == "free" and not btn.buffAnchor then bpos = "below" end
-  PlaceRow(btn, btn.debuffs, db.debuffSize, db.debuffTimerSize, c.maxDebuffs, dpos,
+  PlaceRow(btn, btn.debuffs, c.debuffSize or db.debuffSize, db.debuffTimerSize, c.maxDebuffs, dpos,
     c.dx, c.dy, btn.debuffAnchor, "center", gap, leftEdge)
   -- If buffs share an outside side with debuffs, stack them after the debuff row.
   local after = (bpos == dpos and bpos ~= "inside" and bpos ~= "free") and btn.debuffs[1] or nil
-  PlaceRow(btn, btn.buffs, db.buffSize, db.buffTimerSize, c.maxBuffs, bpos,
+  PlaceRow(btn, btn.buffs, c.buffSize or db.buffSize, db.buffTimerSize, c.maxBuffs, bpos,
     c.bx, c.by, btn.buffAnchor, "right", gap, leftEdge, after, c.dx, c.dy)
   -- Party: long buffs (Fortitude, Mark of the Wild...) on their own line,
   -- next to the HoT line. Beside the frame both lines are centered together.
