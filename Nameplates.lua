@@ -1,0 +1,299 @@
+-- Lumen Frames: threat signs on enemy nameplates.
+-- Adds a small icon to Blizzard's own nameplates; nothing on the plate is
+-- restyled, moved or hidden. Three levels, from your point of view:
+--   aggro  (it is attacking you)           red warning sign
+--   medium (you're above the tank: about to pull it)  orange "!"
+--   low    (in combat, it isn't after you)  small green check
+-- Uses UnitThreatSituation("player", unit). If the game hides that value in
+-- combat (secret), each icon's visibility is picked by the game through a
+-- curve, so Lua never reads it. Nameplates the game protects (forbidden,
+-- e.g. in some instances) are skipped.
+local _, ns = ...
+
+local Readable = ns.Readable
+local overlays = {} -- nameplate -> overlay frame
+
+local LEVELS = {
+  -- key, threat statuses, icon, default color key
+  { key = "aggro",  min = 2, max = 3, tex = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" },
+  { key = "medium", min = 1, max = 1, tex = "Interface\\GossipFrame\\AvailableQuestIcon" },
+  { key = "low",    min = 0, max = 0, tex = "Interface\\RaidFrame\\ReadyCheck-Ready" },
+}
+
+-- Step curves: status -> 1 for this level, 0 otherwise (for secret values).
+local curves = {}
+local function LevelCurve(lv)
+  if curves[lv.key] ~= nil then return curves[lv.key] or nil end
+  curves[lv.key] = false
+  if C_CurveUtil and C_CurveUtil.CreateCurve then
+    local ok, c = pcall(C_CurveUtil.CreateCurve)
+    if ok and c then
+      if Enum.LuaCurveType and c.SetType then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+      for s = 0, 3 do pcall(c.AddPoint, c, s, (s >= lv.min and s <= lv.max) and 1 or 0) end
+      curves[lv.key] = c
+    end
+  end
+  return curves[lv.key] or nil
+end
+
+local function Enabled(key)
+  local db = ns.db
+  return db.npThreat and db["npShow_" .. key]
+end
+
+local function StyleIcon(ov, lv)
+  local db, icon = ns.db, ov.icons[lv.key]
+  local c = db["npColor_" .. lv.key]
+  local size = db.npIconSize * (lv.key == "low" and 0.75 or 1)
+  icon:SetSize(size, size)
+  icon:SetVertexColor(c.r, c.g, c.b)
+  icon:ClearAllPoints()
+  local pos, x, y = db.npPos, db.npX, db.npY
+  -- The plate also holds the name above the bar, so its middle sits above
+  -- the bar's middle. We can't measure the plate here (restricted region),
+  -- so side icons drop by a fixed amount to line up with the health bar.
+  local side = (ov.isMock and 0 or -7) + y
+  if pos == "LEFT" then
+    icon:SetPoint("RIGHT", ov, "LEFT", -2 + x, side)
+  elseif pos == "TOP" then
+    icon:SetPoint("BOTTOM", ov, "TOP", x, 2 + y)
+  else
+    icon:SetPoint("LEFT", ov, "RIGHT", 16 + x, side) -- clears the level badge
+  end
+end
+
+local function Restyle(ov)
+  for _, lv in ipairs(LEVELS) do StyleIcon(ov, lv) end
+  ov.pulseOn = ns.db.npPulse
+  if not ov.pulseOn then ov.pulse:Stop() ov.icons.aggro:SetAlpha(1) end
+end
+
+local function CreateOverlay(parent, anchor)
+  local ov = CreateFrame("Frame", nil, parent)
+  ov:SetAllPoints(anchor)
+  ov:SetFrameLevel((anchor.GetFrameLevel and anchor:GetFrameLevel() or 1) + 30) -- above the level badge
+  -- Blizzard fades or hides the plate base while drawing its own unit frame
+  -- with ignore-parent-alpha; do the same so the sign isn't invisible.
+  if ov.SetIgnoreParentAlpha then ov:SetIgnoreParentAlpha(true) end
+  ov.icons = {}
+  for _, lv in ipairs(LEVELS) do
+    local t = ov:CreateTexture(nil, "OVERLAY")
+    t:SetTexture(lv.tex)
+    t:Hide()
+    ov.icons[lv.key] = t
+  end
+  local ag = ov.icons.aggro:CreateAnimationGroup()
+  ag:SetLooping("BOUNCE")
+  local a = ag:CreateAnimation("Alpha")
+  a:SetFromAlpha(1)
+  a:SetToAlpha(0.6)
+  a:SetDuration(0.5)
+  ov.pulse = ag
+  Restyle(ov)
+  return ov
+end
+
+local function PlateFor(unit)
+  if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
+  local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit) -- forbidden plates come back nil
+  if ok then return plate end
+end
+
+local function HideAll(ov)
+  for _, t in pairs(ov.icons) do t:Hide() end
+  ov.pulse:Stop()
+end
+
+local function UpdateUnit(unit)
+  local plate = PlateFor(unit)
+  if not plate then return end
+  local ov = overlays[plate]
+  local db = ns.db
+  if not db.npThreat or Readable(UnitCanAttack("player", unit)) == false then
+    if ov then HideAll(ov) end
+    return
+  end
+  if not ov then
+    local uf = plate.UnitFrame
+    -- Anchor to the nameplate itself: its inner health bar can be a hidden
+    -- legacy region on this client, which put the sign nowhere.
+    local anchor = plate
+    -- Parent to the unit frame Blizzard actually shows (falls back to the plate).
+    local ok, made = pcall(CreateOverlay, uf or plate, anchor)
+    if not ok and uf then ok, made = pcall(CreateOverlay, plate, anchor) end
+    if not ok then
+      ns.npLastError = made
+      return
+    end
+    ov = made
+    overlays[plate] = ov
+  end
+  ov.unit = unit
+  local status = UnitThreatSituation("player", unit)
+  ov.lastStatus = status
+  if status == nil then HideAll(ov) return end
+  local r = Readable(status)
+  ov.lastMode = r and "readable" or "secret"
+  for _, lv in ipairs(LEVELS) do
+    local icon = ov.icons[lv.key]
+    if not Enabled(lv.key) then
+      icon:Hide()
+    elseif r then
+      icon:SetShown(r >= lv.min and r <= lv.max)
+      icon:SetAlpha(1)
+    else
+      -- Secret threat: the game decides through the curve (alpha 1 or 0).
+      local curve = LevelCurve(lv)
+      local ok = curve and pcall(function() icon:SetAlpha(curve:Evaluate(status)) end)
+      if not ok and lv.key == "aggro" and icon.SetAlphaFromBoolean then
+        -- No curves: at least show "attacking you" from the mob's target.
+        ok = pcall(icon.SetAlphaFromBoolean, icon, UnitIsUnit(unit .. "target", "player"), 1, 0)
+        ov.lastMode = "secret, target fallback"
+      elseif not ok then
+        ov.lastMode = "secret, no curve"
+      end
+      icon:SetShown(ok and true or false)
+    end
+  end
+  local aggroUp = Enabled("aggro") and (r == nil or r >= 2)
+  if ov.pulseOn and aggroUp and r then ov.pulse:Play() else ov.pulse:Stop() end
+end
+
+local function UpdateAllPlates()
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+    if unit then UpdateUnit(unit) end
+  end
+end
+
+function ns.RestyleNameplates()
+  for _, ov in pairs(overlays) do Restyle(ov) end
+  for _, ov in pairs(overlays) do HideAll(ov) end
+  UpdateAllPlates()
+end
+
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event, unit)
+  if not ns.db then return end
+  if event == "NAME_PLATE_UNIT_REMOVED" then
+    local plate = PlateFor(unit)
+    local ov = plate and overlays[plate]
+    if ov then HideAll(ov) end
+  elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+    UpdateAllPlates()
+  elseif unit and unit:find("^nameplate") then
+    UpdateUnit(unit)
+  elseif event == "UNIT_THREAT_LIST_UPDATE" or event == "UNIT_THREAT_SITUATION_UPDATE" then
+    UpdateAllPlates()
+  end
+end)
+for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
+    "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do
+  pcall(ev.RegisterEvent, ev, e)
+end
+-- Threat shifts don't always fire an event for every plate: refresh in combat.
+local t = 0
+ev:SetScript("OnUpdate", function(_, dt)
+  t = t + dt
+  if t < 0.4 then return end
+  t = 0
+  if ns.db and ns.db.npThreat and InCombatLockdown() then UpdateAllPlates() end
+end)
+
+-- /lumen np: what the nameplate signs see right now (for bug reports).
+function ns.NameplateDebug()
+  local P = ns.Print
+  P(("Nameplate signs: %s. Threat API: %s. Curves: %s. In combat: %s."):format(
+    ns.db.npThreat and "on" or "off", UnitThreatSituation and "yes" or "no",
+    (C_CurveUtil and C_CurveUtil.CreateCurve) and "yes" or "no", InCombatLockdown() and "yes" or "no"))
+  if ns.npLastError then P("Last error: " .. tostring(ns.npLastError):sub(1, 200)) end
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then P("No nameplate API.") return end
+  local plates = C_NamePlate.GetNamePlates() or {}
+  P(("Visible nameplates the addon can see: %d (protected ones are not listed)."):format(#plates))
+  for i, plate in ipairs(plates) do
+    if i > 6 then break end
+    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+    local ov = overlays[plate]
+    local name = unit and Readable(UnitName(unit)) or "?"
+    local st = unit and UnitThreatSituation("player", unit)
+    local shown = {}
+    if ov then for k, t in pairs(ov.icons) do if t:IsShown() then shown[#shown + 1] = k end end end
+    P(("%s %s: threat %s, overlay %s, icons shown: %s"):format(tostring(unit), tostring(name),
+      st == nil and "none" or (Readable(st) and tostring(st) or "secret"),
+      ov and (ov.lastMode or "made") or "not made", #shown > 0 and table.concat(shown, ",") or "none"))
+    if ov then
+      local ic = ov.icons.aggro
+      local function N(f, m) local ok, v = pcall(f[m], f) return ok and Readable(v) end
+      local function F(v) return type(v) == "number" and ("%.2f"):format(v) or tostring(v) end
+      P(("  visible: plate %s, unitframe %s, overlay %s, icon %s; alpha: plate %s, overlay %s, icon %s"):format(
+        tostring(plate:IsVisible()), tostring(plate.UnitFrame and plate.UnitFrame:IsVisible()),
+        tostring(ov:IsVisible()), tostring(ic:IsVisible()),
+        F(N(plate, "GetEffectiveAlpha")), F(N(ov, "GetEffectiveAlpha")), F(N(ic, "GetEffectiveAlpha"))))
+      -- Test square: a bright 5-second marker in the middle of the overlay.
+      if not ov.test then
+        ov.test = ov:CreateTexture(nil, "OVERLAY")
+        ov.test:SetColorTexture(1, 0, 1, 0.9)
+        ov.test:SetSize(16, 16)
+        ov.test:SetPoint("CENTER")
+      end
+      ov.test:Show()
+      C_Timer.After(5, function() ov.test:Hide() end)
+      P("  A pink square shows on that nameplate for 5 seconds. Tell me if you see it.")
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- Preview: three mock nameplates near the top of the screen, one per level.
+---------------------------------------------------------------------------
+local mock
+local MOCK_TEXT = { aggro = "Attacking you", medium = "About to pull (your threat > tank)", low = "Low threat" }
+function ns.PreviewNameplates()
+  if not mock then
+    mock = CreateFrame("Frame", nil, UIParent)
+    mock:SetSize(150, 120)
+    mock:SetPoint("TOP", UIParent, "TOP", 0, -140)
+    mock:SetFrameStrata("HIGH")
+    mock.plates = {}
+    for i, lv in ipairs(LEVELS) do
+      local bar = CreateFrame("StatusBar", nil, mock)
+      bar:SetSize(120, 10)
+      bar:SetPoint("TOP", mock, "TOP", 0, -(i - 1) * 40 - 16)
+      bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+      bar:SetStatusBarColor(0.85, 0.15, 0.1)
+      bar:SetMinMaxValues(0, 1)
+      bar:SetValue(0.4 + i * 0.15)
+      local bg = bar:CreateTexture(nil, "BACKGROUND")
+      bg:SetAllPoints()
+      bg:SetColorTexture(0, 0, 0, 0.7)
+      local name = bar:CreateFontString(nil, "OVERLAY", "SystemFont_NamePlate")
+      name:SetPoint("BOTTOM", bar, "TOP", 0, 2)
+      name:SetText(MOCK_TEXT[lv.key])
+      bar.ov = CreateOverlay(bar, bar)
+      bar.ov.isMock = true
+      Restyle(bar.ov)
+      bar.level = lv
+      mock.plates[i] = bar
+    end
+    local title = mock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("BOTTOM", mock, "TOP", 0, 4)
+    title:SetText("|cff7fd4ffLumen|r nameplate preview")
+  end
+  ns.SamplePreview("nameplates", function()
+    for _, bar in ipairs(mock.plates) do
+      local ov, lv = bar.ov, bar.level
+      Restyle(ov)
+      for _, other in ipairs(LEVELS) do ov.icons[other.key]:Hide() end
+      ov.icons[lv.key]:SetShown(Enabled(lv.key) and true or false)
+      ov.icons[lv.key]:SetAlpha(1)
+      if lv.key == "aggro" and ov.pulseOn and Enabled("aggro") then ov.pulse:Play() else ov.pulse:Stop() end
+    end
+    mock:Show()
+    return { mock }
+  end, function()
+    mock:Hide()
+    mock:SetAlpha(1)
+    for _, bar in ipairs(mock.plates) do bar.ov.pulse:Stop() end
+  end)
+end

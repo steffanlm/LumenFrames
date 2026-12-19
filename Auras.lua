@@ -1,0 +1,687 @@
+-- Lumen Frames: aura scanning and display.
+--
+-- Midnight rules we design around:
+--  * In combat, most AuraData fields (spellId, name, icon, dispelName, duration,
+--    expirationTime, applications) can be secret. auraInstanceID,
+--    isHelpful/isHarmful and isFromPlayerOrPlayerPet are never secret.
+--  * Filter strings are evaluated by the game client, so "which debuffs can I
+--    dispel" and "which buffs are mine" are answered by the filter itself, not
+--    by Lua comparing secret fields.
+--  * Secret icon fileIDs, stack counts and duration objects can be handed to
+--    widgets directly; we never compare or do math on them.
+local _, ns = ...
+
+local C_UnitAuras = C_UnitAuras
+local Readable = ns.Readable
+
+---------------------------------------------------------------------------
+-- Aura queries
+---------------------------------------------------------------------------
+local function QueryAuras(unit, filter, maxCount)
+  if C_UnitAuras.GetUnitAuras then
+    local ok, list = pcall(C_UnitAuras.GetUnitAuras, unit, filter, maxCount)
+    if ok then return list or {} end
+    return nil -- filter token not supported on this client
+  end
+  local list = {}
+  for i = 1, maxCount or 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+    if not ok then return nil end -- refused (enemy auras in combat)
+    if not a then break end
+    list[#list + 1] = a
+  end
+  return list
+end
+
+-- Crowd control on a friend (Polymorph, fears, stuns...): always worth seeing,
+-- dispellable by you or not. The game's own CROWD_CONTROL filter where the
+-- client has it, else by name (names can be hidden in combat).
+local CC_NAMES = {}
+for _, n in ipairs({ "Polymorph", "Polymorph: Pig", "Polymorph: Turtle", "Fear", "Psychic Scream",
+  "Howl of Terror", "Intimidating Shout", "Hammer of Justice", "Sap", "Gouge", "Blind", "Hibernate",
+  "Sleep", "Mind Control", "Seduction", "Kidney Shot", "Cheap Shot", "Freezing Trap", "Freezing Trap Effect",
+  "Scatter Shot", "Entangling Roots", "Frost Nova", "War Stomp", "Banish", "Death Coil", "Hex", "Repentance",
+  "Charm", "Dominate Mind", "Shackle Undead", "Wyvern Sting", "Bash", "Pounce", "Silence", "Counterspell",
+  "Stun", "Knockdown", "Terrify", "Horrify", "Panic" }) do CC_NAMES[n] = true end
+local ccFilterOK -- nil = untested, false = unsupported
+local function GetCrowdControl(unit, skip, maxCount)
+  local out = {}
+  if ccFilterOK ~= false then
+    local list = QueryAuras(unit, "HARMFUL|CROWD_CONTROL", maxCount)
+    if list then ccFilterOK = true end
+    if list and #list > 0 then
+      for _, a in ipairs(list) do if not skip[a.auraInstanceID] then out[#out + 1] = a end end
+      return out
+    end
+    if not list then ccFilterOK = false end
+  end
+  for _, a in ipairs(QueryAuras(unit, "HARMFUL", 40) or {}) do
+    local name = Readable(a.name)
+    if type(name) == "string" and not skip[a.auraInstanceID]
+      and (CC_NAMES[name] or name:find("^Polymorph")) then
+      out[#out + 1] = a
+      if #out >= maxCount then break end
+    end
+  end
+  return out
+end
+
+-- Pick the best "debuffs I can dispel" filter the client supports.
+local DISPEL_FILTERS = { "HARMFUL|RAID_PLAYER_DISPELLABLE", "HARMFUL|RAID" }
+local dispelFilter
+local function GetDispellable(unit, maxCount)
+  if dispelFilter then return QueryAuras(unit, dispelFilter, maxCount) or {} end
+  for _, filt in ipairs(DISPEL_FILTERS) do
+    local list = QueryAuras(unit, filt, maxCount)
+    if list then
+      dispelFilter = filt
+      return list
+    end
+  end
+  return {}
+end
+
+---------------------------------------------------------------------------
+-- Dispel colors. Out of combat dispelName is readable and we use our own table.
+-- In combat we ask the game for the color through a color curve (12.x API);
+-- if that is unavailable we fall back to one "dispellable" highlight color.
+---------------------------------------------------------------------------
+local DISPEL_ENUM = { [1] = "Magic", [2] = "Curse", [3] = "Disease", [4] = "Poison", [11] = "Bleed" }
+local dispelCurve -- nil = not built yet, false = unsupported
+
+local function GetDispelCurve()
+  if dispelCurve == nil then
+    dispelCurve = false
+    if C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor then
+      local ok, curve = pcall(C_CurveUtil.CreateColorCurve)
+      if ok and curve then
+        if Enum.LuaCurveType and curve.SetType then
+          pcall(curve.SetType, curve, Enum.LuaCurveType.Step)
+        end
+        for id, name in pairs(DISPEL_ENUM) do
+          local c = ns.DISPEL_COLORS[name]
+          pcall(curve.AddPoint, curve, id, CreateColor(c[1], c[2], c[3], 1))
+        end
+        dispelCurve = curve
+      end
+    end
+  end
+  return dispelCurve or nil
+end
+
+-- Applies the dispel color of an aura to a texture-like object (SetVertexColor)
+-- or a backdrop border (SetBackdropBorderColor via setter).
+local function ApplyDispelColor(unit, aura, setter)
+  local name = Readable(aura.dispelName)
+  if name and ns.DISPEL_COLORS[name] then
+    local c = ns.DISPEL_COLORS[name]
+    setter(c[1], c[2], c[3])
+    return
+  end
+  local curve = GetDispelCurve()
+  if curve and C_UnitAuras.GetAuraDispelTypeColor then
+    local ok, color = pcall(C_UnitAuras.GetAuraDispelTypeColor, unit, aura.auraInstanceID, curve)
+    if ok and color and pcall(function() setter(color:GetRGB()) end) then return end
+  end
+  local c = ns.DISPEL_COLORS.Unknown
+  setter(c[1], c[2], c[3])
+end
+
+---------------------------------------------------------------------------
+-- Frame-wide dispel highlight: thick colored border (pulsing), a strong
+-- tint over the health and a big icon of the debuff, so it can't be missed.
+---------------------------------------------------------------------------
+local function DispelWidgets(btn)
+  local db, glow = ns.db, btn.dispelGlow
+  local size = db.dispelBorderSize or 4
+  if btn.dispelSize ~= size then
+    glow:ClearAllPoints()
+    glow:SetPoint("TOPLEFT", -size, size)
+    glow:SetPoint("BOTTOMRIGHT", size, -size)
+    glow:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = size })
+    btn.dispelSize = size
+  end
+  if not glow.pulse then
+    local ag = glow:CreateAnimationGroup()
+    ag:SetLooping("BOUNCE")
+    local a = ag:CreateAnimation("Alpha")
+    a:SetFromAlpha(1)
+    a:SetToAlpha(0.3)
+    a:SetDuration(0.45)
+    a:SetSmoothing("IN_OUT")
+    glow.pulse = ag
+  end
+  if not btn.dispelIcon then
+    local holder = CreateFrame("Frame", nil, btn.overlay or btn)
+    holder:SetFrameLevel((btn.overlay or btn):GetFrameLevel() + 3)
+    local t = holder:CreateTexture(nil, "OVERLAY")
+    t:SetAllPoints()
+    t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    holder.border = holder:CreateTexture(nil, "BORDER")
+    holder.border:SetPoint("TOPLEFT", -2, 2)
+    holder.border:SetPoint("BOTTOMRIGHT", 2, -2)
+    holder.border:SetColorTexture(1, 1, 1, 1)
+    holder.tex = t
+    holder:Hide()
+    btn.dispelIcon = holder
+  end
+end
+
+-- color(setter) paints the parts; icon is the aura's icon (secret is fine).
+local function DispelOn(btn, color, icon)
+  local db = ns.db
+  DispelWidgets(btn)
+  local ta = db.dispelTintAlpha or 0.4
+  local di = btn.dispelIcon
+  color(function(r, g, b)
+    btn.dispelGlow:SetBackdropBorderColor(r, g, b, 1)
+    btn.dispelTint:SetVertexColor(r, g, b, ta)
+    di.border:SetVertexColor(r, g, b, 1)
+  end)
+  btn.dispelGlow:Show()
+  btn.dispelTint:SetShown(ta > 0)
+  if db.dispelPulse ~= false then
+    if not btn.dispelGlow.pulse:IsPlaying() then btn.dispelGlow.pulse:Play() end
+  else
+    btn.dispelGlow.pulse:Stop()
+    btn.dispelGlow:SetAlpha(1)
+  end
+  local pos = db.dispelIconPos or "right"
+  if icon and pos ~= "none" then
+    local h = btn.health:GetHeight() or 20
+    local size = math.max(10, math.min(db.dispelIconSize or 24, h - 4))
+    di:SetSize(size, size)
+    di:ClearAllPoints()
+    if pos == "center" then di:SetPoint("CENTER", btn.health, "CENTER")
+    elseif pos == "left" then di:SetPoint("LEFT", btn.health, "LEFT", 4, 0)
+    else di:SetPoint("RIGHT", btn.health, "RIGHT", -4, 0) end
+    di.tex:SetTexture(icon)
+    di:Show()
+  else
+    di:Hide()
+  end
+end
+ns.DispelOn = DispelOn
+
+local function DispelOff(btn)
+  btn.dispelGlow:Hide()
+  btn.dispelTint:Hide()
+  if btn.dispelGlow.pulse then btn.dispelGlow.pulse:Stop() end
+  if btn.dispelIcon then btn.dispelIcon:Hide() end
+end
+ns.DispelOff = DispelOff
+
+---------------------------------------------------------------------------
+-- Icon widgets
+---------------------------------------------------------------------------
+function ns.CreateAuraIcon(parent, size)
+  local icon = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  icon:SetSize(size, size)
+  icon:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+  icon:SetBackdropBorderColor(0, 0, 0, 1)
+
+  icon.tex = icon:CreateTexture(nil, "ARTWORK")
+  icon.tex:SetPoint("TOPLEFT", 1, -1)
+  icon.tex:SetPoint("BOTTOMRIGHT", -1, 1)
+  icon.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+  icon.cd = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
+  icon.cd:SetAllPoints(icon.tex)
+  icon.cd:SetReverse(true)
+  icon.cd:SetDrawEdge(false)
+  icon.cd:SetHideCountdownNumbers(size < 18)
+
+  icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+  icon.count:SetPoint("BOTTOMRIGHT", 2, -1)
+
+  -- Hover: the game's own aura tooltip (rank, time left, who cast it).
+  -- Clicks pass through, so click-casting on the frame keeps working.
+  icon:SetScript("OnEnter", function(self) ns.AuraTooltip(self) end)
+  icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  icon:EnableMouse(false)
+  icon:Hide()
+  return icon
+end
+
+function ns.AuraTooltip(icon)
+  if ns.db.auraTooltipCombat == false and InCombatLockdown() then return end
+  GameTooltip:SetOwner(icon, "ANCHOR_BOTTOMRIGHT")
+  if icon.lumenMissing then
+    GameTooltip:SetText("Missing: " .. icon.lumenMissing, 1, 0.3, 0.3)
+    GameTooltip:AddLine("Lumen reminder, not a buff you have. Turn it off under /lumen > Group helpers.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+    return
+  end
+  local unit, id, ok = icon.auraUnit, icon.auraInstance, false
+  if unit and id then
+    local fn = icon.harmful and GameTooltip.SetUnitDebuffByAuraInstanceID
+      or GameTooltip.SetUnitBuffByAuraInstanceID
+    if fn then ok = pcall(fn, GameTooltip, unit, id) end
+  end
+  if not ok and icon.auraSpell then ok = pcall(GameTooltip.SetSpellByID, GameTooltip, icon.auraSpell) end
+  if ok then GameTooltip:Show() else GameTooltip:Hide() end
+end
+
+-- Turn the hover on for a frame's icons (setting per frame type).
+function ns.ApplyAuraMouse(btn)
+  local db = ns.db
+  local party = not btn.isPlayer and not btn.kind
+  local on = db.auraTooltips ~= false and (not party or db.auraTooltipsParty)
+  for _, list in ipairs({ btn.debuffs or {}, btn.buffs or {}, btn.buffs2 or {} }) do
+    for _, icon in ipairs(list) do
+      icon:EnableMouse(on)
+      if on and icon.SetMouseClickEnabled then icon:SetMouseClickEnabled(false) end
+    end
+  end
+end
+
+local function SetIconCooldown(icon, unit, aura)
+  icon.cd:Clear()
+  -- 12.x: duration objects are the secret-safe path.
+  if C_UnitAuras.GetAuraDuration and icon.cd.SetCooldownFromDurationObject then
+    local ok, dur = pcall(C_UnitAuras.GetAuraDuration, unit, aura.auraInstanceID)
+    if ok and dur and pcall(icon.cd.SetCooldownFromDurationObject, icon.cd, dur) then return end
+  end
+  local duration, expires = Readable(aura.duration), Readable(aura.expirationTime)
+  if duration and expires and duration > 0 then
+    icon.cd:SetCooldown(expires - duration, duration)
+  end
+end
+
+local function SetIconCount(icon, unit, aura)
+  if C_UnitAuras.GetAuraApplicationDisplayCount then
+    local ok, text = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, unit, aura.auraInstanceID, 2, 99)
+    if ok then icon.count:SetText(text) return end
+  end
+  local n = Readable(aura.applications)
+  icon.count:SetText((n and n > 1) and n or "")
+end
+
+-- Long buffs (Fortitude, Mark of the Wild, Beacon...) vs HoTs and short
+-- buffs. In combat the duration can be secret, so what we learned about each
+-- aura out of combat is remembered by its instance id. Unknown auras (a HoT
+-- cast mid-fight) count as short.
+local LONG_BUFF = 300 -- seconds
+local function IsLongBuff(btn, aura)
+  local id = Readable(aura.auraInstanceID)
+  local dur = Readable(aura.duration)
+  btn.longBuffs = btn.longBuffs or {}
+  if dur then
+    local long = dur == 0 or dur >= LONG_BUFF
+    if id then btn.longBuffs[id] = long end
+    return long
+  end
+  return id and btn.longBuffs[id] or false
+end
+
+-- Tracking (Find Herbs, Find Minerals, Track Humanoids...) is a buff too,
+-- but means nothing on a party member's frame. Known by spell ID, with the
+-- name as a fallback; remembered by instance id for combat, where both
+-- can be secret.
+local TRACKING = {
+  [2383] = true, [2580] = true, [2481] = true, [43308] = true, -- herbs, minerals, treasure, fish
+  [1494] = true, [19883] = true, [19884] = true, [19885] = true, [19880] = true,
+  [19878] = true, [19882] = true, [19879] = true, [5225] = true, [5500] = true, [5502] = true,
+}
+local function IsTracking(btn, aura)
+  local key = Readable(aura.auraInstanceID)
+  btn.tracking = btn.tracking or {}
+  local id, name = Readable(aura.spellId), Readable(aura.name)
+  if id or name then
+    local t = (id and TRACKING[id]) or (type(name) == "string"
+      and (name:find("^Find ") or name:find("^Track ") or name:find("^Sense ")) and true) or false
+    if key then btn.tracking[key] = t end
+    return t
+  end
+  return key and btn.tracking[key] or false
+end
+
+local function ShowAura(icon, unit, aura)
+  -- What the hover tooltip needs (ids are passed as-is; secret is fine).
+  icon.auraUnit, icon.auraInstance, icon.auraSpell = unit, aura.auraInstanceID, aura.spellId
+  icon.tex:SetTexture(aura.icon) -- secret fileIDs are accepted here
+  SetIconCooldown(icon, unit, aura)
+  SetIconCount(icon, unit, aura)
+  icon:Show()
+end
+
+---------------------------------------------------------------------------
+-- Prayer of Mending: its own marker on the frame, with the jumps left.
+---------------------------------------------------------------------------
+local POM_IDS = { [41635] = true, [33076] = true, [225275] = true }
+local POM_ICON = 135944
+
+local function PomWidget(btn)
+  if btn.pom then return btn.pom end
+  local parent = btn.overlay or btn
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetFrameLevel(parent:GetFrameLevel() + 5)
+  f.border = f:CreateTexture(nil, "BORDER")
+  f.border:SetPoint("TOPLEFT", -2, 2)
+  f.border:SetPoint("BOTTOMRIGHT", 2, -2)
+  f.border:SetColorTexture(1, 0.85, 0.2, 1)
+  f.tex = f:CreateTexture(nil, "ARTWORK")
+  f.tex:SetAllPoints()
+  f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  f.count = f:CreateFontString(nil, "OVERLAY")
+  f.count:SetPoint("CENTER", f, "CENTER", 0, 0)
+  f.count:SetShadowOffset(1, -1)
+  f.count:SetShadowColor(0, 0, 0, 1)
+  f:Hide()
+  btn.pom = f
+  return f
+end
+
+local function FindPom(unit)
+  local onlyMine = ns.db.pomOnlyMine
+  -- Direct lookup first (some clients allow it when a full scan is refused).
+  if C_UnitAuras.GetUnitAuraBySpellID then
+    for id in pairs(POM_IDS) do
+      local ok, a = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, id)
+      if ok and a and (not onlyMine or a.isFromPlayerOrPlayerPet == true) then return a end
+    end
+  end
+  local list = QueryAuras(unit, onlyMine and "HELPFUL|PLAYER" or "HELPFUL", 40)
+  if not list then return nil, true end -- refused
+  local secret = false
+  for _, a in ipairs(list) do
+    local id = Readable(a.spellId)
+    if id == nil then secret = true end
+    if id and POM_IDS[id] then return a end
+    local name = Readable(a.name)
+    if name == "Prayer of Mending" then return a end
+  end
+  return nil, secret
+end
+
+local function UpdatePom(btn, unit)
+  local db = ns.db
+  local f = btn.pom
+  if db.pomIndicator == false or btn.hostile then if f then f:Hide() end return end
+  local aura, unsure = FindPom(unit)
+  if not aura and unsure then
+    -- The game hid the buffs: keep what we showed, but not past its end.
+    if f and f:IsShown() and f.expires and GetTime() > f.expires then f:Hide() end
+    return
+  end
+  if not aura then if f then f:Hide() end return end
+  f = PomWidget(btn)
+  local size = db.pomSize or 16
+  f:SetSize(size, size)
+  f:ClearAllPoints()
+  local pos = db.pomPos or "TOPRIGHT"
+  local ix = pos:find("LEFT") and 3 or pos:find("RIGHT") and -3 or 0
+  local iy = pos:find("TOP") and -3 or pos:find("BOTTOM") and 3 or 0
+  f:SetPoint(pos, btn.health, pos, ix + (db.pomX or 0), iy + (db.pomY or 0))
+  f.tex:SetTexture(aura.icon or POM_ICON)
+  f.count:SetFont(STANDARD_TEXT_FONT, math.max(9, math.floor(size * 0.75)), "THICKOUTLINE")
+  local shown = false
+  if C_UnitAuras.GetAuraApplicationDisplayCount then
+    local ok, text = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, unit, aura.auraInstanceID, 1, 99)
+    if ok then f.count:SetText(text) shown = true end
+  end
+  if not shown then
+    local n = Readable(aura.applications)
+    f.count:SetText((n and n > 0) and n or "")
+  end
+  local exp = Readable(aura.expirationTime)
+  f.expires = (exp and exp > 0) and exp or (GetTime() + 30)
+  f:Show()
+end
+ns.UpdatePom = UpdatePom
+
+---------------------------------------------------------------------------
+-- Per-frame update
+---------------------------------------------------------------------------
+-- Enemy on the target / target-of-target frame: your debuffs (or all
+-- debuffs) on it, and its buffs, with ones you can purge/steal outlined blue.
+local function UpdateEnemyAuras(btn, unit, cfg)
+  local db = ns.db
+  DispelOff(btn)
+  if btn.pom then btn.pom:Hide() end
+  btn.missing:Hide()
+  local filter = db.targetOnlyMyDebuffs and "HARMFUL|PLAYER" or "HARMFUL"
+  local shown = 0
+  -- Fall back to all debuffs if this client rejects the "mine only" filter.
+  local list = QueryAuras(unit, filter, cfg.maxDebuffs) or QueryAuras(unit, "HARMFUL", cfg.maxDebuffs)
+  local T = ns.DebuffTracker
+  if list then
+    for _, aura in ipairs(list) do
+      if shown >= cfg.maxDebuffs then break end
+      shown = shown + 1
+      local icon = btn.debuffs[shown]
+      ShowAura(icon, unit, aura)
+      icon:SetBackdropBorderColor(0.8, 0.1, 0.1, 1)
+    end
+  elseif T and db.trackMyDebuffs ~= false then
+    -- The game refused the read (enemy, in combat): show the debuffs we
+    -- tracked ourselves from your casts / the combat log.
+    for _, e in ipairs(T.Get(unit) or {}) do
+      if shown >= cfg.maxDebuffs then break end
+      shown = shown + 1
+      local icon = btn.debuffs[shown]
+      icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
+      icon.tex:SetTexture(e.icon)
+      icon.cd:Clear()
+      if e.dur > 0 then icon.cd:SetCooldown(e.start, e.dur) end
+      icon.count:SetText("")
+      icon:SetBackdropBorderColor(0.8, 0.1, 0.1, 1)
+      icon:Show()
+    end
+  end
+  for i = shown + 1, #btn.debuffs do btn.debuffs[i]:Hide() end
+  local b = 0
+  for _, aura in ipairs(QueryAuras(unit, "HELPFUL", cfg.maxBuffs) or {}) do
+    if b >= cfg.maxBuffs then break end
+    b = b + 1
+    local icon = btn.buffs[b]
+    ShowAura(icon, unit, aura)
+    if Readable(aura.isStealable) == true then
+      icon:SetBackdropBorderColor(0.3, 0.7, 1, 1)
+    else
+      icon:SetBackdropBorderColor(0, 0, 0, 1)
+    end
+  end
+  for i = b + 1, #btn.buffs do btn.buffs[i]:Hide() end
+end
+
+function ns.UpdateAuras(btn)
+  local unit, db = btn.unit, ns.db
+  if not unit or not UnitExists(unit) then return end
+  local cfg = btn.cfg or ns.FrameCfg(btn)
+  if btn.hostile then return UpdateEnemyAuras(btn, unit, cfg) end
+  local maxDebuffs, maxBuffs = cfg.maxDebuffs, cfg.maxBuffs
+
+  -- Debuffs ----------------------------------------------------------------
+  -- The target frame shows every debuff on friends (dispellable ones first,
+  -- in their color); party, player and ToT follow "Only debuffs I can dispel".
+  local onlyDisp = db.onlyDispellable and btn.kind ~= "target"
+  local dispellable = GetDispellable(unit, onlyDisp and math.max(maxDebuffs, 1) or 40)
+  local shown = 0
+  local firstDispellable
+
+  if onlyDisp then
+    local seen = {}
+    for _, aura in ipairs(dispellable) do
+      if shown >= maxDebuffs then break end
+      shown = shown + 1
+      local icon = btn.debuffs[shown]
+      ShowAura(icon, unit, aura)
+      ApplyDispelColor(unit, aura, function(r, g, b) icon:SetBackdropBorderColor(r, g, b, 1) end)
+      firstDispellable = firstDispellable or aura
+      seen[aura.auraInstanceID] = true
+    end
+    -- Crowd control you can't dispel still shows, with a red border.
+    if db.showCrowdControl ~= false and shown < math.max(maxDebuffs, 1) then
+      for _, aura in ipairs(GetCrowdControl(unit, seen, math.max(maxDebuffs, 1) - shown)) do
+        if shown >= math.max(maxDebuffs, 1) then break end
+        shown = shown + 1
+        local icon = btn.debuffs[shown]
+        if not icon then break end
+        ShowAura(icon, unit, aura)
+        icon:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+      end
+    end
+  else
+    -- auraInstanceID is never secret, so it is safe as a table key.
+    local canDispel = {}
+    for _, aura in ipairs(dispellable) do canDispel[aura.auraInstanceID] = true end
+    -- Dispellable debuffs first so they never get pushed off the frame.
+    local all = QueryAuras(unit, "HARMFUL", 40) or {}
+    table.sort(all, function(a, b)
+      return (canDispel[a.auraInstanceID] and 1 or 0) > (canDispel[b.auraInstanceID] and 1 or 0)
+    end)
+    for _, aura in ipairs(all) do
+      if shown >= maxDebuffs then break end
+      shown = shown + 1
+      local icon = btn.debuffs[shown]
+      ShowAura(icon, unit, aura)
+      if canDispel[aura.auraInstanceID] then
+        ApplyDispelColor(unit, aura, function(r, g, b) icon:SetBackdropBorderColor(r, g, b, 1) end)
+        firstDispellable = firstDispellable or aura
+      else
+        icon:SetBackdropBorderColor(0, 0, 0, 1)
+      end
+    end
+  end
+  for i = shown + 1, #btn.debuffs do btn.debuffs[i]:Hide() end
+
+  -- Frame-wide dispel highlight
+  if db.dispelBorder and firstDispellable then
+    DispelOn(btn, function(set) ApplyDispelColor(unit, firstDispellable, set) end, firstDispellable.icon)
+  else
+    DispelOff(btn)
+  end
+
+  ns.SafeCall("prayer of mending", UpdatePom, btn, unit)
+
+  -- Your buffs / HoTs ---------------------------------------------------------
+  local all = (btn.isPlayer and db.playerAllBuffs) or (btn.kind == "target" and db.targetAllBuffs ~= false)
+    or (not btn.isPlayer and not btn.kind and db.partyAllBuffs)
+  local T = ns.DebuffTracker
+  if T and T.Snapshot and not InCombatLockdown() then T.Snapshot(unit) end
+  local buffFilter = all and "HELPFUL" or "HELPFUL|PLAYER"
+  local mine = QueryAuras(unit, buffFilter, all and 40 or math.max(maxBuffs, 1))
+  if mine == nil and all then mine = QueryAuras(unit, "HELPFUL|PLAYER", math.max(maxBuffs, 1)) end
+  local b = 0
+  if mine and all then
+    -- Your own buffs and HoTs first, so others' buffs never push them off.
+    -- (isFromPlayerOrPlayerPet is never secret.)
+    local own, other = {}, {}
+    for _, a in ipairs(mine) do
+      if a.isFromPlayerOrPlayerPet == true then own[#own + 1] = a else other[#other + 1] = a end
+    end
+    for _, a in ipairs(other) do own[#own + 1] = a end
+    mine = own
+  end
+  -- Party: long buffs (Fortitude, Mark of the Wild...) go on a second line.
+  local split = btn.buffs2 and cfg.splitBuffs
+  -- Out of combat every duration is readable: start the memory afresh.
+  if mine and not InCombatLockdown() then
+    if btn.longBuffs then wipe(btn.longBuffs) end
+    if btn.tracking then wipe(btn.tracking) end
+  end
+  local party = not btn.isPlayer and not btn.kind
+  local b2 = 0
+  local function Slot(long)
+    if split and long then
+      if b2 >= maxBuffs then return end
+      b2 = b2 + 1
+      return btn.buffs2[b2]
+    end
+    if b >= maxBuffs then return end
+    b = b + 1
+    return btn.buffs[b]
+  end
+  if mine then
+    btn.buffReadRefused = nil
+    for _, aura in ipairs(mine) do
+      local icon = not (party and IsTracking(btn, aura)) and Slot(split and IsLongBuff(btn, aura))
+      if icon then
+        ShowAura(icon, unit, aura)
+        icon:SetBackdropBorderColor(0, 0, 0, 1)
+      end
+    end
+  elseif T and T.GetHoTs then
+    -- The game refused the read (in combat): show the HoTs we tracked from
+    -- your own casts instead.
+    btn.buffReadRefused = true
+    for _, e in ipairs(T.GetHoTs(unit, all) or {}) do
+      local icon = not (party and TRACKING[e.id]) and Slot(e.dur == 0 or e.dur >= LONG_BUFF)
+      if icon then
+        icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
+      icon.tex:SetTexture(e.icon)
+        icon.cd:Clear()
+        if e.dur > 0 then icon.cd:SetCooldown(e.start, e.dur) end
+        icon.count:SetText("")
+        icon:SetBackdropBorderColor(0, 0, 0, 1)
+        icon:Show()
+      end
+    end
+  end
+  for i = b + 1, #btn.buffs do btn.buffs[i]:Hide() end
+  if btn.buffs2 then for i = b2 + 1, #btn.buffs2 do btn.buffs2[i]:Hide() end end
+
+  -- Missing group buffs (out of combat only; Helpers.lua) --
+  if ns.UpdateMissingBuffs then
+    local auras = (db.missingBuffs and not InCombatLockdown()) and QueryAuras(unit, "HELPFUL", 40) or nil
+    ns.UpdateMissingBuffs(btn, unit, auras)
+  else
+    btn.missing:Hide()
+  end
+end
+
+-- /lumen auras: what the target frame sees (for bug reports).
+function ns.AuraDebug(btn)
+  local P = ns.Print
+  btn = btn or ns.targetFrame
+  if not btn or not btn.unit then P("No Lumen target frame.") return end
+  local unit = btn.unit
+  if not UnitExists(unit) then P("No target.") return end
+  local cfg = btn.cfg or ns.FrameCfg(btn)
+  P(("Target %s: hostile %s, max debuffs %s, max buffs %s, debuff position %s, only mine %s."):format(
+    tostring(ns.Readable(UnitName(unit)) or "?"), tostring(btn.hostile), tostring(cfg.maxDebuffs),
+    tostring(cfg.maxBuffs), tostring(cfg.debuffPos), tostring(ns.db.targetOnlyMyDebuffs)))
+  for _, filt in ipairs({ "HARMFUL|PLAYER", "HARMFUL", "HELPFUL" }) do
+    local a = "-"
+    if C_UnitAuras.GetUnitAuras then
+      local ok, list = pcall(C_UnitAuras.GetUnitAuras, unit, filt, 10)
+      a = ok and tostring(list and #list or "nil") or ("error: " .. tostring(list):sub(1, 80))
+    end
+    local n = 0
+    for i = 1, 40 do
+      local ok, x = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filt)
+      if not ok or not x then break end
+      n = n + 1
+    end
+    P(("  %s: list %s, by index %d"):format(filt, a, n))
+  end
+  local shown, vis = 0, 0
+  for _, icon in ipairs(btn.debuffs) do
+    if icon:IsShown() then shown = shown + 1 end
+    if icon:IsVisible() then vis = vis + 1 end
+  end
+  local i1 = btn.debuffs[1]
+  local ok, a1 = pcall(i1.GetEffectiveAlpha, i1)
+  P(("  debuff icons shown %d, visible %d, first icon alpha %s, size %s"):format(shown, vis,
+    tostring(ok and ns.Readable(a1)), tostring(ns.Readable(i1:GetWidth()))))
+end
+
+
+-- /lumen buffs: can we read buffs on your target and party right now?
+function ns.BuffDebug()
+  local P = ns.Print
+  P(("Buffs (in combat: %s):"):format(tostring(InCombatLockdown())))
+  for _, unit in ipairs({ "player", "target", "party1", "party2", "party3", "party4" }) do
+    if UnitExists(unit) then
+      local res = {}
+      for _, filt in ipairs({ "HELPFUL|PLAYER", "HELPFUL" }) do
+        local list = QueryAuras(unit, filt, 40)
+        res[#res + 1] = filt .. ": " .. (list and tostring(#list) or "refused")
+      end
+      local T = ns.DebuffTracker
+      local hots = T and T.GetHoTs and T.GetHoTs(unit)
+      P(("  %s: %s, tracked HoTs %d"):format(unit, table.concat(res, ", "), hots and #hots or 0))
+    end
+  end
+end

@@ -1,0 +1,12 @@
+package-as: LumenFrames
+
+enable-nolib-creation: no
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .github
+  - README.md
+  - PLAN.md

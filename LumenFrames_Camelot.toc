@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: Lumen Frames
+## Notes: Clean, healer-first party frames. Shows debuffs you can dispel right now and the buffs you cast.
+## Author: Mr
+## Version: @project-version@
+## SavedVariables: LumenFramesDB
+## X-Website: https://www.curseforge.com/wow/addons/lumen-frames
+## X-License: All Rights Reserved
+
+Core.lua
+Dispels.lua
+Auras.lua
+Tracker.lua
+Feedback.lua
+Frames.lua
+Player.lua
+Target.lua
+Nameplates.lua
+Bindings.lua
+FlightTimer.lua
+PlayTime.lua
+Boats.lua
+Raid.lua
+Helpers.lua
+Overheal.lua
+Profiles.lua
+Options.lua

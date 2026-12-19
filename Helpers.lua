@@ -1,0 +1,644 @@
+-- Lumen Frames: group helpers.
+--  * Missing buffs: out of combat, desaturated icons on frames of players
+--    who lack a buff you can give (Fortitude, Spirit, Shadow Protection,
+--    Mark of the Wild, Arcane Intellect). Matched by name, so every rank and
+--    the group version count.
+--  * Res tracker: on a dead player's frame, who is resurrecting them and,
+--    once the cast lands, "Res pending" until they accept.
+--  * Mana break: a small movable box with the group's average mana and the
+--    time until your 5-second rule ends (mana regen from spirit restarts).
+local _, ns = ...
+local function Readable(v) if ns.Readable then return ns.Readable(v) end return v end
+
+local function SpellNameOf(id)
+  if not id then return end
+  id = Readable(id)
+  if not id then return end
+  if C_Spell and C_Spell.GetSpellName then
+    local ok, n = pcall(C_Spell.GetSpellName, id)
+    if ok then return Readable(n) end
+  end
+  if GetSpellInfo then return (GetSpellInfo(id)) end
+end
+
+local function KnownByName(name)
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, name)
+    local id = ok and info and Readable(info.spellID)
+    if id then
+      if IsPlayerSpell and IsPlayerSpell(id) then return true end
+      if IsSpellKnown and IsSpellKnown(id) then return true end
+    end
+  end
+  return GetSpellInfo and GetSpellInfo(name) ~= nil or false
+end
+
+local function SpellIcon(name)
+  if C_Spell and C_Spell.GetSpellTexture then
+    local ok, t = pcall(C_Spell.GetSpellTexture, name)
+    if ok and t then return t end
+  end
+  if GetSpellTexture then return GetSpellTexture(name) end
+end
+
+---------------------------------------------------------------------------
+-- Missing buffs
+---------------------------------------------------------------------------
+-- { setting key, names that count as having it (first = what you cast), mana users only }
+local FAMILIES = {
+  PRIEST = {
+    { "missingFort", { "Power Word: Fortitude", "Prayer of Fortitude" } },
+    { "missingSpirit", { "Divine Spirit", "Prayer of Spirit" }, true },
+    { "missingShadowProt", { "Shadow Protection", "Prayer of Shadow Protection" } },
+    { "missingInnerFire", { "Inner Fire" }, false, true }, -- self only: your own frame
+  },
+  DRUID = { { "missingMotw", { "Mark of the Wild", "Gift of the Wild" } } },
+  MAGE = { { "missingAI", { "Arcane Intellect", "Arcane Brilliance" }, true } },
+}
+
+-- Shadow Protection is only worth nagging about when shadow damage is around:
+-- remember when you or your group last took some (UNIT_COMBAT school 32).
+local lastShadow = 0
+local SHADOW = 32
+local function IsGroupUnit(u)
+  return u == "player" or (u and (u:find("^party%d$") or u:find("^raid%d+$"))) and true or false
+end
+local shadowEv = CreateFrame("Frame")
+shadowEv:RegisterEvent("UNIT_COMBAT")
+shadowEv:SetScript("OnEvent", function(_, _, unit, action, _, _, school)
+  if not IsGroupUnit(unit) then return end
+  if Readable(action) ~= "WOUND" then return end
+  local sc = Readable(school)
+  if type(sc) == "number" and bit and bit.band(sc, SHADOW) ~= 0 then lastShadow = GetTime() end
+end)
+function ns.ShadowSeenAgo() return lastShadow > 0 and (GetTime() - lastShadow) or nil end
+
+local myFamilies, knownAt = nil, 0
+local function MyFamilies()
+  -- Re-check what you know every 30 s (you may learn a rank or talent).
+  if myFamilies and GetTime() - knownAt < 30 then return myFamilies end
+  knownAt = GetTime()
+  local _, class = UnitClass("player")
+  myFamilies = {}
+  for _, fam in ipairs(FAMILIES[class] or {}) do
+    local cast
+    for _, n in ipairs(fam[2]) do if KnownByName(n) then cast = cast or n end end
+    if cast then
+      myFamilies[#myFamilies + 1] = { key = fam[1], names = fam[2], cast = cast, manaOnly = fam[3], selfOnly = fam[4] }
+    end
+  end
+  return myFamilies
+end
+
+-- Where the missing-buff icons sit: a spot on the frame plus nudges and a
+-- size, per frame type (party, player, target via TDB; raid its own keys).
+function ns.PlaceMissing(btn)
+  if not btn.missing then return end
+  local db = ns.db
+  local pos, x, y, size
+  if btn.isRaid then
+    pos, x, y, size = db.raidMissingPos, db.raidMissingX, db.raidMissingY, db.raidMissingSize
+  else
+    local t = ns.TDB and ns.TDB(btn) or db
+    pos, x, y, size = t.missingPos, t.missingX, t.missingY, t.missingSize
+  end
+  pos = pos or "LEFT"
+  size = size or db.buffSize or 16
+  btn.missing:ClearAllPoints()
+  -- Relative to the health bar, not the whole frame: on the player frame
+  -- the frame's left edge is under the portrait, which hid the icon.
+  local rel = btn.health or btn
+  btn.missing:SetPoint(pos, rel, pos, x or 6, y or 1)
+  btn.missing:SetSize(size, size)
+  local top = (btn.overlay or btn):GetFrameLevel() + 6
+  btn.missing:SetFrameLevel(top)
+  if btn.missingExtra then for _, ic in pairs(btn.missingExtra) do ic:SetFrameLevel(top) end end
+  if btn.missingExtra then
+    for _, ic in pairs(btn.missingExtra) do ic:SetSize(size, size) end
+  end
+end
+
+local function MissingIcon(btn, i)
+  if i == 1 then return btn.missing end
+  btn.missingExtra = btn.missingExtra or {}
+  local ic = btn.missingExtra[i]
+  if not ic then
+    ic = ns.CreateAuraIcon(btn.overlay, ns.db.buffSize)
+    ic.tex:SetDesaturated(true)
+    ic:SetAlpha(0.8)
+    btn.missingExtra[i] = ic
+  end
+  local size = btn.missing:GetWidth() or ns.db.buffSize
+  ic:SetSize(size, size)
+  ic:ClearAllPoints()
+  ic:SetPoint("LEFT", MissingIcon(btn, i - 1), "RIGHT", 2, 0)
+  return ic
+end
+
+-- Called from Auras.lua after the buff read. auras: the unit's HELPFUL list.
+local function UpdateMissingReal(btn, unit, auras)
+  if btn.missingExtra then for _, ic in pairs(btn.missingExtra) do ic:Hide() end end
+  btn.missing:Hide()
+  local db = ns.db
+  ns.PlaceMissing(btn)
+  if not db.missingBuffs or InCombatLockdown() or btn.isPet then return end
+  -- Your frame, party and raid frames only: never the target or its target,
+  -- even when that's you.
+  if btn.kind == "target" or btn.kind == "tot" then return end
+  if not auras or not Readable(UnitIsConnected(unit)) then return end
+  if Readable(UnitIsDeadOrGhost(unit)) ~= false then return end
+  if Readable(UnitIsPlayer(unit)) ~= true then return end
+  -- Only you and your group (not a random target, never an enemy).
+  local inGroup = Readable(UnitIsUnit(unit, "player")) or Readable(UnitInParty(unit)) or Readable(UnitInRaid(unit))
+  if not inGroup then return end
+  local have, hidden = {}, false
+  for _, a in ipairs(auras) do
+    local n = Readable(a.name)
+    if n == nil then hidden = true else have[n] = true end
+  end
+  if hidden then return end -- can't read every buff: don't nag
+  local mana = Readable(UnitPowerType(unit)) == ((Enum and Enum.PowerType and Enum.PowerType.Mana) or 0)
+  local n = 0
+  for _, fam in ipairs(MyFamilies()) do
+    local isMe = Readable(UnitIsUnit(unit, "player")) == true
+    local wanted = db[fam.key] ~= false
+    if wanted and fam.key == "missingShadowProt" and db.missingShadowProtOnShadow ~= false then
+      local ago = ns.ShadowSeenAgo()
+      wanted = ago ~= nil and ago <= (db.missingShadowProtWindow or 5) * 60
+    end
+    if wanted and (not fam.selfOnly or isMe) and (not fam.manaOnly or mana or db.missingSpiritAll) then
+      local got = false
+      for _, name in ipairs(fam.names) do if have[name] then got = true break end end
+      if not got and n < 3 then
+        n = n + 1
+        local ic = MissingIcon(btn, n)
+        ic.tex:SetTexture(SpellIcon(fam.cast))
+        ic.auraUnit, ic.auraInstance, ic.auraSpell = nil, nil, nil
+        ic.lumenMissing = fam.cast
+        -- Hover shows which buff is missing; clicks still go to the frame.
+        ic:EnableMouse(true)
+        if ic.SetMouseClickEnabled then ic:SetMouseClickEnabled(false) end
+        ic.cd:Clear()
+        -- Red border and "!" so a reminder never looks like a buff you have.
+        ic.count:SetText("|cffff3030!|r")
+        ic:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+        ic:Show()
+      end
+    end
+  end
+end
+
+-- /lumen missing: why a reminder does or doesn't show on your own frame.
+function ns.DebugMissing(unit)
+  unit = (unit and unit ~= "") and unit or "player"
+  local P = ns.Print
+  local fams = MyFamilies()
+  if #fams == 0 then P("Missing buffs: no group buff of yours found in your spellbook.") return end
+  local have, hidden = {}, 0
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+    if not ok or not a then break end
+    local n = Readable(a.name)
+    if n then have[n] = true else hidden = hidden + 1 end
+    P(("  buff %d: %s (id %s, icon %s)"):format(i, tostring(n or "hidden"), tostring(Readable(a.spellId)), tostring(Readable(a.icon))))
+  end
+  P(("Missing buffs on %s (%s): on=%s, in combat=%s, in your group=%s, hidden buffs=%d (any hidden = no reminder)"):format(
+    unit, tostring(Readable(UnitName(unit))), tostring(ns.db.missingBuffs), tostring(InCombatLockdown()),
+    tostring((Readable(UnitIsUnit(unit, "player")) or Readable(UnitInParty(unit)) or Readable(UnitInRaid(unit))) and true or false),
+    hidden))
+  for _, f in ipairs(fams) do
+    local got = false
+    for _, n in ipairs(f.names) do if have[n] then got = true end end
+    P(("  %s (cast %s, icon %s): setting %s, you have it: %s"):format(f.key, f.cast, tostring(SpellIcon(f.cast)), tostring(ns.db[f.key] ~= false), tostring(got)))
+    if f.key == "missingShadowProt" then
+      local ago = ns.ShadowSeenAgo()
+      P(("    shadow damage last seen: %s (only-on-shadow option: %s)"):format(ago and (math.floor(ago) .. " s ago") or "never", tostring(ns.db.missingShadowProtOnShadow ~= false)))
+    end
+  end
+end
+
+function ns.UpdateMissingBuffs(btn, unit, auras)
+  UpdateMissingReal(btn, unit, auras)
+  -- While /lumen is open, show a faded sample so you can see where it sits.
+  local cfg = _G.LumenFramesConfig
+  if cfg and cfg:IsShown() and ns.db.missingBuffs and not btn.missing:IsShown() and not btn.isPet
+    and btn.kind ~= "target" and btn.kind ~= "tot" then
+    local fam = MyFamilies()[1]
+    btn.missing.tex:SetTexture((fam and SpellIcon(fam.cast)) or 135987) -- Fortitude icon
+    btn.missing.lumenMissing = (fam and fam.cast or "a group buff") .. " (sample)"
+    btn.missing.cd:Clear()
+    btn.missing.count:SetText("|cffff3030!|r")
+    btn.missing:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+    btn.missing:Show()
+    btn.missing:SetAlpha(0.5)
+  else
+    btn.missing:SetAlpha(0.8)
+  end
+end
+
+---------------------------------------------------------------------------
+-- Res tracker
+---------------------------------------------------------------------------
+local RES = {}
+for _, n in ipairs({ "Resurrection", "Redemption", "Rebirth", "Ancestral Spirit", "Revive",
+  "Raise Ally", "Mass Resurrection", "Return", "Resuscitate", "Intercession", "Raise Dead" }) do RES[n] = true end
+
+local casting = {}  -- caster GUID -> { name = caster name, target = target name or nil, t = start }
+local pending = {}  -- target name -> time the res landed
+local sentTarget    -- your own res: who you aimed it at
+local PENDING_FOR = 60
+
+local function GroupUnits()
+  local list = { "player" }
+  if IsInRaid and IsInRaid() then
+    for i = 1, 40 do list[#list + 1] = "raid" .. i end
+  else
+    for i = 1, 4 do list[#list + 1] = "party" .. i end
+  end
+  return list
+end
+
+local function NameOf(unit)
+  local n = Readable(UnitName(unit))
+  return n
+end
+
+local function ResText(btn)
+  if btn.resText then return btn.resText end
+  local fs = btn.overlay:CreateFontString(nil, "OVERLAY")
+  fs:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+  fs:SetPoint("CENTER", btn.health or btn, "CENTER", 0, 0)
+  fs:Hide()
+  btn.resText = fs
+  return fs
+end
+
+local function UpdateResFrame(btn)
+  local unit = btn.unit
+  local db = ns.db
+  if not unit or not btn.overlay then return end
+  local dead = db.resTracker ~= false and Readable(UnitIsDeadOrGhost(unit)) == true
+  local name = dead and NameOf(unit)
+  local text
+  if dead then
+    -- Who is casting on them right now?
+    local who, count = nil, 0
+    for _, c in pairs(casting) do
+      if c.target == nil or c.target == name then
+        if c.target == name or Readable(UnitHasIncomingResurrection and UnitHasIncomingResurrection(unit)) then
+          who, count = c.name, count + 1
+        end
+      end
+    end
+    local incoming = UnitHasIncomingResurrection and Readable(UnitHasIncomingResurrection(unit))
+    if count > 0 then
+      text = count > 1 and ("|cffff4040Res: " .. count .. " casting!|r")
+        or ("|cffffd100Res: " .. (who or "?") .. "|r")
+    elseif incoming then
+      text = "|cffffd100Being resurrected|r"
+    elseif name and pending[name] and GetTime() - pending[name] < PENDING_FOR then
+      text = "|cff40ff40Res pending|r"
+    end
+  elseif Readable(UnitIsDeadOrGhost(unit)) == false then
+    local n = NameOf(unit) -- alive again: res accepted
+    if n then pending[n] = nil end
+  end
+  if text then
+    local fs = ResText(btn)
+    fs:SetFont(STANDARD_TEXT_FONT, db.resTextSize or 11, "OUTLINE")
+    fs:SetText(text)
+    fs:Show()
+  elseif btn.resText then
+    btn.resText:Hide()
+  end
+end
+
+local function UpdateAllRes()
+  if ns.ForEachFrame then ns.ForEachFrame(function(b) ns.SafeCall("res tracker", UpdateResFrame, b) end) end
+end
+
+local resEv = CreateFrame("Frame")
+for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_SENT",
+  "INCOMING_RESURRECT_CHANGED", "UNIT_HEALTH", "GROUP_ROSTER_UPDATE" }) do
+  pcall(resEv.RegisterEvent, resEv, e)
+end
+resEv:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
+  if not ns.db or ns.db.resTracker == false then return end
+  if event == "UNIT_SPELLCAST_SENT" then
+    if unit == "player" then
+      local name = SpellNameOf(a4)
+      if name and RES[name] then sentTarget = Readable(a2) end
+    end
+    return
+  end
+  if event:find("^UNIT_SPELLCAST") then
+    if not unit or not (unit == "player" or unit:find("^party%d") or unit:find("^raid%d")) then return end
+    local guid = Readable(UnitGUID(unit))
+    if not guid then return end
+    local spellID = event == "UNIT_SPELLCAST_START" and a3 or (event == "UNIT_SPELLCAST_SUCCEEDED" and a3) or a3
+    local sname = SpellNameOf(spellID)
+    if not sname and event == "UNIT_SPELLCAST_START" and UnitCastingInfo then
+      local n = UnitCastingInfo(unit)
+      sname = Readable(n)
+    end
+    if event == "UNIT_SPELLCAST_START" then
+      if sname and RES[sname] then
+        local target = unit == "player" and sentTarget or nil
+        if not target and unit ~= "player" and Readable(UnitIsDeadOrGhost(unit .. "target")) == true then
+          target = NameOf(unit .. "target") -- their target is very likely who they res
+        end
+        casting[guid] = { name = NameOf(unit), target = target, t = GetTime(), mine = unit == "player" }
+        ns.CheckDoubleRes(guid)
+      end
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+      local c = casting[guid]
+      if c or (sname and RES[sname]) then
+        local target = c and c.target or (unit == "player" and sentTarget)
+        if target then
+          pending[target] = GetTime()
+        else
+          -- Someone else's res: whoever had an incoming res is now pending.
+          for _, u in ipairs(GroupUnits()) do
+            if UnitExists(u) and Readable(UnitIsDeadOrGhost(u)) == true
+              and UnitHasIncomingResurrection and Readable(UnitHasIncomingResurrection(u)) then
+              local n = NameOf(u)
+              if n then pending[n] = GetTime() end
+            end
+          end
+        end
+        casting[guid] = nil
+      end
+    else
+      casting[guid] = nil
+    end
+  elseif event == "UNIT_HEALTH" then
+    if unit and Readable(UnitIsDeadOrGhost(unit)) == false then
+      local n = NameOf(unit)
+      if n and pending[n] then pending[n] = nil end
+    end
+  end
+  UpdateAllRes()
+end)
+-- Double res: you and someone else on the same dead player (or one who
+-- already has a res waiting). Warn on screen with a sound.
+local lastDoubleWarn = 0
+local function DoubleWarn(msg)
+  if ns.db.resDoubleWarn == false or GetTime() - lastDoubleWarn < 3 then return end
+  lastDoubleWarn = GetTime()
+  if RaidNotice_AddMessage and RaidWarningFrame then
+    RaidNotice_AddMessage(RaidWarningFrame, msg, { r = 1, g = 0.3, b = 0.3 })
+  elseif UIErrorsFrame then
+    UIErrorsFrame:AddMessage(msg, 1, 0.3, 0.3)
+  end
+  if ns.db.resDoubleSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then
+    pcall(PlaySound, SOUNDKIT.RAID_WARNING, "Master")
+  end
+end
+function ns.CheckDoubleRes(newGuid)
+  local new = casting[newGuid]
+  if not new or not new.target then return end
+  if new.mine and pending[new.target] and GetTime() - pending[new.target] < PENDING_FOR then
+    DoubleWarn(new.target .. " already has a res waiting")
+    return
+  end
+  for g, c in pairs(casting) do
+    if g ~= newGuid and c.target == new.target and (c.mine or new.mine) then
+      local other = c.mine and new or c
+      DoubleWarn((other.name or "Someone") .. " is also resurrecting " .. new.target)
+      return
+    end
+  end
+end
+
+-- Pending texts run out on their own.
+C_Timer.NewTicker(2, function()
+  if next(pending) or next(casting) then UpdateAllRes() end
+  for n, t in pairs(pending) do if GetTime() - t > PENDING_FOR then pending[n] = nil end end
+  for g, c in pairs(casting) do if GetTime() - c.t > 15 then casting[g] = nil end end
+end)
+
+---------------------------------------------------------------------------
+-- Mana break helper
+---------------------------------------------------------------------------
+local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+local lastSpend, lastMana = 0, nil
+
+local mb = CreateFrame("Frame", "LumenManaBreak", UIParent, "BackdropTemplate")
+mb:SetSize(170, 38)
+mb:SetClampedToScreen(true)
+mb:SetMovable(true)
+mb:RegisterForDrag("LeftButton")
+mb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
+mb:SetBackdropColor(0, 0, 0, 0.45)
+mb:Hide()
+local l1 = mb:CreateFontString(nil, "OVERLAY")
+l1:SetPoint("TOPLEFT", 6, -5)
+l1:SetJustifyH("LEFT")
+local l2 = mb:CreateFontString(nil, "OVERLAY")
+l2:SetPoint("TOPLEFT", l1, "BOTTOMLEFT", 0, -3)
+l2:SetJustifyH("LEFT")
+local l3 = mb:CreateFontString(nil, "OVERLAY")
+l3:SetPoint("TOPLEFT", l2, "BOTTOMLEFT", 0, -3)
+l3:SetJustifyH("LEFT")
+mb:SetScript("OnDragStart", function(self) if not ns.db.locked then self:StartMoving() end end)
+mb:SetScript("OnDragStop", function(self)
+  self:StopMovingOrSizing()
+  ns.db.manaBreakX, ns.db.manaBreakY = self:GetCenter()
+end)
+
+local function PlaceMB()
+  local db = ns.db
+  mb:ClearAllPoints()
+  if db.manaBreakX and db.manaBreakY then
+    mb:SetPoint("CENTER", UIParent, "BOTTOMLEFT", db.manaBreakX, db.manaBreakY)
+  else
+    mb:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
+  end
+  local size = db.manaBreakSize or 12
+  l1:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+  l2:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+  l3:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+  local unlocked = not db.locked
+  mb:EnableMouse(unlocked)
+  -- Unlocked: on top of everything (also the settings window) and tinted,
+  -- so you can grab it and drag it anywhere.
+  mb:SetFrameStrata(unlocked and "FULLSCREEN_DIALOG" or "MEDIUM")
+  if unlocked then
+    mb:SetBackdropColor(0.5, 0.83, 1, 0.35)
+  else
+    mb:SetBackdropColor(0, 0, 0, 0.45)
+  end
+end
+ns.PlaceManaBreak = PlaceMB
+
+local function GroupMana()
+  local sum, n, hidden = 0, 0, false
+  local units = { "player" }
+  if IsInRaid and IsInRaid() then
+    units = {}
+    for i = 1, 40 do units[#units + 1] = "raid" .. i end
+  elseif IsInGroup and IsInGroup() then
+    for i = 1, 4 do units[#units + 1] = "party" .. i end
+  end
+  for _, u in ipairs(units) do
+    if UnitExists(u) and Readable(UnitPowerType(u)) == MANA and Readable(UnitIsDeadOrGhost(u)) == false then
+      local cur, max = Readable(UnitPower(u, MANA)), Readable(UnitPowerMax(u, MANA))
+      if cur and max and max > 0 then sum, n = sum + cur / max, n + 1 else hidden = true end
+    end
+  end
+  if n == 0 then return nil, hidden end
+  return sum / n * 100, hidden
+end
+
+local mbEv = CreateFrame("Frame")
+mbEv:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+mbEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+mbEv:RegisterEvent("PLAYER_LOGIN")
+mbEv:SetScript("OnEvent", function(_, event, unit, a2, a3)
+  if event == "PLAYER_LOGIN" then PlaceMB() return end
+  if event == "UNIT_POWER_FREQUENT" then
+    local cur = Readable(UnitPower("player", MANA))
+    if cur and lastMana and cur < lastMana then lastSpend = GetTime() end
+    if cur then lastMana = cur end
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    -- Mana hidden: a spell that costs mana also starts the 5 seconds.
+    if Readable(UnitPower("player", MANA)) == nil and C_Spell and C_Spell.GetSpellPowerCost then
+      local id = Readable(a3)
+      local ok, costs = pcall(C_Spell.GetSpellPowerCost, id)
+      if ok and type(costs) == "table" then
+        for _, c in ipairs(costs) do
+          if Readable(c.type) == MANA and (Readable(c.cost) or 1) > 0 then lastSpend = GetTime() end
+        end
+      end
+    end
+  end
+end)
+
+local acc = 0
+mbEv:SetScript("OnUpdate", function(_, dt)
+  acc = acc + dt
+  if acc < 0.1 then return end
+  acc = 0
+  local db = ns.db
+  if not db then return end
+  local mine = Readable(UnitPowerType("player")) == MANA
+  local show = db.manaBreak ~= false and mine
+    and (not db.manaBreakGroupOnly or (IsInGroup and IsInGroup()) or not db.locked)
+  if not show then mb:Hide() return end
+  local avg, hidden = GroupMana()
+  local grp = IsInGroup and IsInGroup()
+  if avg then
+    local c = avg < 30 and "|cffff5050" or avg < 60 and "|cffffd100" or "|cff7fd4ff"
+    l1:SetText((grp and "Group mana: " or "Mana: ") .. c .. ("%d%%"):format(math.floor(avg + 0.5)) .. "|r" .. (hidden and " |cff8a8a8a(some hidden)|r" or ""))
+  else
+    l1:SetText((grp and "Group mana: " or "Mana: ") .. "|cff8a8a8ahidden in combat|r")
+  end
+  local showGroup = db.manaBreakGroupLine ~= false and not (avg == nil and db.manaBreakHideHidden ~= false)
+  if showGroup ~= mb.groupShown then
+    mb.groupShown = showGroup
+    l1:SetShown(showGroup)
+    l2:ClearAllPoints()
+    if showGroup then l2:SetPoint("TOPLEFT", l1, "BOTTOMLEFT", 0, -3) else l2:SetPoint("TOPLEFT", 6, -5) end
+  end
+  local left = 5 - (GetTime() - lastSpend)
+  if left > 0 then
+    l2:SetText(("5s rule: |cffffd100%.1f|r"):format(left))
+  else
+    l2:SetText("|cff40ff40Regenerating|r")
+  end
+  -- Own regen per 5 s. GetManaRegen: (outside the 5 s rule, while casting) per second.
+  local regenShown = false
+  if db.manaBreakRegen ~= false and GetManaRegen then
+    local ok, base, casting = pcall(GetManaRegen)
+    base, casting = ok and Readable(base) or nil, ok and Readable(casting) or nil
+    -- Hidden (e.g. in combat on Forever): keep showing the last known numbers.
+    local stale = false
+    if type(base) == "number" and type(casting) == "number" then
+      mb.lastRegen = { base, casting }
+    elseif mb.lastRegen then
+      base, casting, stale = mb.lastRegen[1], mb.lastRegen[2], true
+    end
+    if type(base) == "number" and type(casting) == "number" then
+      local mp5 = casting * 5
+      local spirit = math.max(0, base - casting) * 5
+      local now = (left > 0) and mp5 or (base * 5)
+      local R = function(v) return math.floor(v + 0.5) end
+      l3:SetText(("Mana/5s: now |cff7fd4ff%d|r  casting |cffffd100%d|r  not casting |cff40ff40%d|r\n|cff8a8a8a(MP5 %d + spirit %d)%s|r"):format(
+        R(now), R(mp5), R(base * 5), R(mp5), R(spirit), stale and "  last known" or ""))
+      regenShown = true
+      -- Line 2 with numbers too: the rate you get right now.
+      if left > 0 then
+        l2:SetText(("5s rule: |cffffd100%.1f|r  |cff8a8a8a(casting %d/5s)|r"):format(left, R(mp5)))
+      else
+        l2:SetText(("|cff40ff40Regenerating %d/5s|r"):format(R(base * 5)))
+      end
+    end
+  end
+  l3:SetShown(regenShown)
+  local w = math.max(showGroup and l1:GetStringWidth() or 0, l2:GetStringWidth() or 0, regenShown and l3:GetStringWidth() or 0)
+  local h = (showGroup and ((l1:GetStringHeight() or 12) + 3) or 0) + (l2:GetStringHeight() or 12) + 10
+  if regenShown then h = h + (l3:GetStringHeight() or 12) + 3 end
+  mb:SetSize(math.max(140, w + 14), h)
+  mb:Show()
+end)
+if ns.ApplyLock then hooksecurefunc(ns, "ApplyLock", function() if ns.db then PlaceMB() end end) end
+
+---------------------------------------------------------------------------
+-- Announce: "OOM" in combat under a mana %, "Drinking" when you eat/drink
+---------------------------------------------------------------------------
+local function Announce(msg)
+  if not (IsInGroup and IsInGroup()) then return end
+  local chan = "PARTY"
+  if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
+    and not IsInGroup(LE_PARTY_CATEGORY_HOME) then chan = "INSTANCE_CHAT" end
+  local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  if send then pcall(send, msg, chan) end
+end
+
+local function ManaPct()
+  local cur, max = Readable(UnitPower("player", MANA)), Readable(UnitPowerMax("player", MANA))
+  if type(cur) == "number" and type(max) == "number" and max > 0 then return cur / max * 100 end
+  if UnitPowerPercent then
+    local ok, v = pcall(UnitPowerPercent, "player", MANA)
+    v = ok and Readable(v) or nil
+    if type(v) == "number" then return v <= 1 and v * 100 or v end
+  end
+end
+
+local DRINK = { ["Drink"] = true, ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+local oomArmed, lastOOM, drinking, lastDrink = true, 0, false, 0
+
+local anEv = CreateFrame("Frame")
+anEv:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+anEv:RegisterUnitEvent("UNIT_AURA", "player")
+anEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+anEv:SetScript("OnEvent", function(_, event)
+  local db = ns.db
+  if not db then return end
+  if event == "PLAYER_REGEN_ENABLED" then oomArmed = true return end
+  if event == "UNIT_POWER_FREQUENT" then
+    if db.announceOOM == false or Readable(UnitPowerType("player")) ~= MANA then return end
+    local pct = ManaPct()
+    if not pct then return end
+    if pct >= (db.announceOOMPct or 5) + 10 then oomArmed = true end
+    if oomArmed and InCombatLockdown() and pct < (db.announceOOMPct or 5) and GetTime() - lastOOM > 30 then
+      oomArmed, lastOOM = false, GetTime()
+      Announce(db.announceOOMText or "OOM")
+    end
+  else -- UNIT_AURA
+    if db.announceDrink == false then drinking = false return end
+    local now = false
+    for i = 1, 40 do
+      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+      if not ok or not a then break end
+      local n = Readable(a.name)
+      if n and DRINK[n] then now = true break end
+    end
+    if now and not drinking and GetTime() - lastDrink > 20 then
+      lastDrink = GetTime()
+      Announce(db.announceDrinkText or "Drinking")
+    end
+    drinking = now
+  end
+end)
