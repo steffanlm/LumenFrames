@@ -21,7 +21,7 @@ local function IsSetting(k)
   if type(k) ~= "string" or SKIP[k] then return false end
   if ns.defaults[k] ~= nil then return true end
   if k == "bindings" then return true end
-  if k:find("^player_") or k:find("^target_") or k:find("^tot_") then return true end
+  if k:find("^player_") or k:find("^target_") or k:find("^tot_") or k:find("^pet_") then return true end
   return false
 end
 
@@ -68,6 +68,86 @@ local function ApplyAll()
   if ns.HideBlizzardFrames then ns.SafeCall("profile blizzard", ns.HideBlizzardFrames) end
   if ns.RestyleAll then ns.SafeCall("profile style", ns.RestyleAll) end
   if ns.RefreshOptions then ns.SafeCall("profile options", ns.RefreshOptions) end
+end
+
+ns.ApplyAllSettings = ApplyAll
+
+---------------------------------------------------------------------------
+-- Export / import as text. Own simple format (never run as code):
+-- s<len>:<text>  n<number>;  t / f  { key value key value ... }
+---------------------------------------------------------------------------
+local function Ok(x) local t = type(x) return t == "string" or t == "number" or t == "boolean" or t == "table" end
+local function Ser(v, out)
+  local t = type(v)
+  if t == "string" then out[#out + 1] = "s" .. #v .. ":" .. v
+  elseif t == "number" then out[#out + 1] = "n" .. ("%.17g"):format(v) .. ";"
+  elseif t == "boolean" then out[#out + 1] = v and "t" or "f"
+  elseif t == "table" then
+    out[#out + 1] = "{"
+    for k, x in pairs(v) do
+      if (type(k) == "string" or type(k) == "number") and Ok(x) then Ser(k, out) Ser(x, out) end
+    end
+    out[#out + 1] = "}"
+  end
+end
+
+local function Parse(s, i, depth)
+  if depth > 6 then error("too deep") end
+  local c = s:sub(i, i)
+  if c == "s" then
+    local colon = s:find(":", i, true)
+    local len = colon and tonumber(s:sub(i + 1, colon - 1))
+    if not len or len < 0 or colon + len > #s then error("bad text") end
+    return s:sub(colon + 1, colon + len), colon + len + 1
+  elseif c == "n" then
+    local semi = s:find(";", i, true)
+    local n = semi and tonumber(s:sub(i + 1, semi - 1))
+    if not n then error("bad number") end
+    return n, semi + 1
+  elseif c == "t" then return true, i + 1
+  elseif c == "f" then return false, i + 1
+  elseif c == "{" then
+    local t, count = {}, 0
+    i = i + 1
+    while s:sub(i, i) ~= "}" do
+      if i > #s then error("cut off") end
+      local k, v
+      k, i = Parse(s, i, depth + 1)
+      v, i = Parse(s, i, depth + 1)
+      if type(k) == "table" then error("bad key") end
+      t[k] = v
+      count = count + 1
+      if count > 20000 then error("too big") end
+    end
+    return t, i + 1
+  end
+  error("unknown data")
+end
+
+local HEADER = "LUMEN1:"
+function ns.ExportProfile(name)
+  local snap = name and Profiles()[name]
+  if not snap then return nil end
+  local out = { HEADER }
+  Ser(snap, out)
+  return table.concat(out)
+end
+
+-- Returns true, or false and a reason.
+function ns.ImportProfile(name, text)
+  name = name and strtrim(name) or ""
+  if name == "" then return false, "Give the profile a name first." end
+  text = strtrim(text or "")
+  if text:sub(1, #HEADER) ~= HEADER then return false, "That isn't a Lumen profile text (it should start with LUMEN1:)." end
+  local ok, data = pcall(Parse, text, #HEADER + 1, 0)
+  if not ok or type(data) ~= "table" then return false, "The text is damaged or cut off. Copy all of it again." end
+  local snap, n = {}, 0
+  for k, v in pairs(data) do
+    if IsSetting(k) then snap[k] = v n = n + 1 end
+  end
+  if n == 0 then return false, "No Lumen settings found in that text." end
+  Profiles()[name] = snap
+  return true, n
 end
 
 function ns.LoadProfile(name, quiet)

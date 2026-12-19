@@ -774,3 +774,74 @@ ccEv:SetScript("OnEvent", function(_, event)
     if CheckLOC() then ns.locWorks = true else CheckDebuffs() end
   end
 end)
+
+---------------------------------------------------------------------------
+-- Minimap button: left-click settings, right-click lock / unlock (test mode)
+---------------------------------------------------------------------------
+local mm
+local function PlaceMM()
+  local a = math.rad(ns.db.minimapAngle or 210)
+  local r = (Minimap:GetWidth() or 140) / 2 + 5
+  mm:ClearAllPoints()
+  mm:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+local function ToggleLock()
+  local db = ns.db
+  db.locked = not db.locked
+  db.unlocked = not db.locked
+  if not ns.AfterCombat("lock", ns.ApplyLock) then ns.Print("Will apply after combat.") end
+  ns.Print(db.locked and "Frames locked." or "Frames unlocked (test mode): drag to move. Right-click the minimap button to lock again.")
+end
+function ns.ApplyMinimapButton()
+  if not Minimap or not ns.db then return end
+  if not mm then
+    mm = CreateFrame("Button", "LumenMinimapButton", Minimap)
+    mm:SetSize(31, 31)
+    mm:SetFrameStrata("MEDIUM")
+    mm:SetFrameLevel(8)
+    local bg = mm:CreateTexture(nil, "BACKGROUND")
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetSize(20, 20)
+    bg:SetPoint("TOPLEFT", 7, -5)
+    local icon = mm:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Icons\\Spell_Holy_FlashHeal")
+    icon:SetSize(18, 18)
+    icon:SetPoint("TOPLEFT", 7, -6)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    local border = mm:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+    mm:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    mm:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    mm:RegisterForDrag("LeftButton")
+    mm:SetScript("OnDragStart", function(self)
+      self:SetScript("OnUpdate", function()
+        local mx, my = Minimap:GetCenter()
+        local cx, cy = GetCursorPosition()
+        local sc = Minimap:GetEffectiveScale()
+        local atan2 = math.atan2 or atan2
+        ns.db.minimapAngle = math.deg(atan2(cy / sc - my, cx / sc - mx))
+        PlaceMM()
+      end)
+    end)
+    mm:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    mm:SetScript("OnClick", function(_, button)
+      if button == "RightButton" then ToggleLock() elseif ns.OpenOptions then ns.OpenOptions() end
+    end)
+    mm:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:SetText("|cff7fd4ffLumen|r Frames")
+      GameTooltip:AddLine("Left-click: settings", 1, 1, 1)
+      GameTooltip:AddLine("Right-click: " .. (ns.db.locked and "unlock frames (test mode)" or "lock frames"), 1, 1, 1)
+      GameTooltip:AddLine("Drag: move this button", 0.7, 0.7, 0.7)
+      GameTooltip:Show()
+    end)
+    mm:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
+  PlaceMM()
+  mm:SetShown(ns.db.minimapButton ~= false)
+end
+local mmEv = CreateFrame("Frame")
+mmEv:RegisterEvent("PLAYER_LOGIN")
+mmEv:SetScript("OnEvent", function() ns.SafeCall("minimap button", ns.ApplyMinimapButton) end)

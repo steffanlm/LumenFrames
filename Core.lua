@@ -285,7 +285,7 @@ ns.defaults = {
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
-  announceOOM = true, announceCC = true, announceCCStun = true, showName = true, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,
+  announceOOM = true, announceCC = true, announceCCStun = true, showName = true, minimapButton = true, minimapAngle = 210, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,
   pet_showLevel = false, petShowDebuffs = true, petShowBuffs = false, petMaxBuffs = 2, petIconSize = 14,
   petDebuffPos = "inside", petDebuffX = 0, petDebuffY = 0, petBuffPos = "right", petBuffX = 0, petBuffY = 0, announceOOMPct = 5, announceDrink = true,
   manaBreak = true, manaBreakGroupOnly = false, manaBreakSize = 12, manaBreakRegen = true, manaBreakGroupLine = true, manaBreakHideHidden = true,

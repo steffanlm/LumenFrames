@@ -316,6 +316,10 @@ local SECTIONS = {
         get = function() return not ns.db.locked end,
         set = function(v) ns.db.locked = not v end },
       { "check", "autoLock", "Lock frames again when this window closes", "refresh" },
+      { "check", "minimapButton", "Show the minimap button", nil,
+        get = function() return ns.db.minimapButton ~= false end,
+        set = function(v) ns.db.minimapButton = v if ns.ApplyMinimapButton then ns.ApplyMinimapButton() end end,
+        tip = "Left-click opens these settings, right-click locks / unlocks the frames (test mode). Drag it around the minimap." },
       { "check", "partyChatDefault", "Chat starts on /p (party) after login, /reload or joining a party", "refresh",
         tip = "Only when you're in a party (not a raid). You can still switch channel as usual." },
       { "slider", "barCornerRadius", "Rounded bar corners (0 = square)", "style", min = 0, max = 12, step = 1 },
@@ -976,6 +980,71 @@ for _, section in ipairs(SECTIONS) do
   end
 end
 
+-- Reset buttons at the end of every tab (with a yes/no question first).
+StaticPopupDialogs["LUMEN_CONFIRM"] = {
+  text = "%s", button1 = YES or "Yes", button2 = NO or "No",
+  OnAccept = function(_, fn) if fn then fn() end end,
+  timeout = 0, whileDead = 1, hideOnEscape = 1, preferredIndex = 3,
+}
+local function Confirm(text, fn) StaticPopup_Show("LUMEN_CONFIRM", text, nil, fn) end
+ns.Confirm = Confirm
+local RESETTABLE = { check = true, slider = true, choice = true, grid = true, color = true }
+local PREFIXES = { "player_", "target_", "tot_", "pet_" }
+local function DefaultFor(key)
+  local d = ns.defaults[key]
+  if d == nil then
+    for _, p in ipairs(PREFIXES) do
+      if key:sub(1, #p) == p then d = ns.defaults[key:sub(#p + 1)] break end
+    end
+  end
+  return ns.CopySettingValue and ns.CopySettingValue(d) or d
+end
+local function Resettable(lists)
+  for _, list in ipairs(lists) do
+    for _, e in ipairs(list) do
+      if RESETTABLE[e[1]] and type(e[2]) == "string" and not e.set then return true end
+    end
+  end
+end
+local function ResetLists(lists)
+  for _, list in ipairs(lists) do
+    for _, e in ipairs(list) do
+      if RESETTABLE[e[1]] and type(e[2]) == "string" and not e.set then ns.db[e[2]] = DefaultFor(e[2]) end
+    end
+  end
+  if ns.ApplyAllSettings then ns.ApplyAllSettings() end
+  if ns.RefreshAll then ns.RefreshAll() end
+  if ns.RefreshOptions then ns.RefreshOptions() end
+end
+local function ResetButton(label, question, lists)
+  return { "button", nil, label, fn = function() Confirm(question, function() ResetLists(lists) end) end,
+    tip = "Asks first. Only the settings on this page; your other settings and profiles stay." }
+end
+for _, section in ipairs(SECTIONS) do
+  if section.subs then
+    local all = {}
+    for _, sub in ipairs(section.subs) do all[#all + 1] = sub[2] end
+    local whole = Resettable(all) and section[1] ~= "General"
+    for _, sub in ipairs(section.subs) do
+      local list = sub[2]
+      if Resettable({ list }) then
+        list[#list + 1] = H("Reset")
+        list[#list + 1] = ResetButton("Reset this tab to defaults",
+          ("Reset %s > %s to the default settings?"):format(section[1], sub[1]), { list })
+        if whole then
+          list[#list + 1] = ResetButton("Reset the whole " .. section[1] .. " page",
+            ("Reset ALL %s settings (every tab) to the defaults?"):format(section[1]), all)
+        end
+      end
+    end
+  elseif Resettable({ section[2] }) then
+    local list = section[2]
+    list[#list + 1] = H("Reset")
+    list[#list + 1] = ResetButton("Reset this page to defaults",
+      ("Reset %s to the default settings?"):format(section[1]), { list })
+  end
+end
+
 -- After a change, show what it affects for 5 seconds (then fade), even if
 -- it isn't on screen right now: party preview, sample auras / mana timer /
 -- drowning alert on your frame, the target frames and cast bar.
@@ -1321,10 +1390,101 @@ end
 
 -- Profiles: save the current settings under a name, load or delete them,
 -- and pick which one this character / solo / group play uses.
+-- Export / import window: a big text box to copy from or paste into.
+local textDlg
+function ns.ProfileTextDialog(mode, name, text, onDone)
+  if not textDlg then
+    local d = CreateFrame("Frame", "LumenProfileText", UIParent, "BackdropTemplate")
+    d:SetSize(480, 320)
+    d:SetPoint("CENTER")
+    d:SetFrameStrata("FULLSCREEN_DIALOG")
+    d:SetBackdrop({ bgFile = BAR, edgeFile = BAR, edgeSize = 1 })
+    d:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
+    d:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.8)
+    d:EnableMouse(true)
+    d:SetMovable(true)
+    d:RegisterForDrag("LeftButton")
+    d:SetScript("OnDragStart", d.StartMoving)
+    d:SetScript("OnDragStop", d.StopMovingOrSizing)
+    tinsert(UISpecialFrames, "LumenProfileText")
+    d.title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    d.title:SetPoint("TOPLEFT", 12, -10)
+    d.title:SetPoint("RIGHT", -12, 0)
+    d.title:SetJustifyH("LEFT")
+    d.nameLabel = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.nameLabel:SetPoint("TOPLEFT", 12, -36)
+    d.nameLabel:SetText("Save it as:")
+    d.name = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+    d.name:SetSize(200, 20)
+    d.name:SetPoint("LEFT", d.nameLabel, "RIGHT", 10, 0)
+    d.name:SetAutoFocus(false)
+    d.name:SetMaxLetters(30)
+    local sc = CreateFrame("ScrollFrame", nil, d, "UIPanelScrollFrameTemplate")
+    sc:SetPoint("TOPLEFT", 12, -62)
+    sc:SetPoint("BOTTOMRIGHT", -32, 44)
+    local bg = d:CreateTexture(nil, "BACKGROUND", nil, 1)
+    bg:SetColorTexture(0, 0, 0, 0.5)
+    bg:SetPoint("TOPLEFT", sc, -2, 2)
+    bg:SetPoint("BOTTOMRIGHT", sc, 2, -2)
+    local eb = CreateFrame("EditBox", nil, sc)
+    eb:SetMultiLine(true)
+    eb:SetFontObject(ChatFontNormal)
+    eb:SetWidth(420)
+    eb:SetAutoFocus(false)
+    eb:SetScript("OnEscapePressed", function() d:Hide() end)
+    sc:SetScrollChild(eb)
+    sc:EnableMouse(true)
+    sc:SetScript("OnMouseDown", function() eb:SetFocus() end)
+    d.edit = eb
+    d.ok = SmallButton(d, 130, 22)
+    d.ok:SetPoint("BOTTOMRIGHT", -12, 12)
+    d.close = SmallButton(d, 90, 22)
+    d.close:SetPoint("RIGHT", d.ok, "LEFT", -8, 0)
+    d.close.text:SetText("Close")
+    d.close:SetScript("OnClick", function() d:Hide() end)
+    d.msg = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.msg:SetPoint("BOTTOMLEFT", 12, 16)
+    d.msg:SetPoint("RIGHT", d.close, "LEFT", -8, 0)
+    d.msg:SetJustifyH("LEFT")
+    textDlg = d
+  end
+  local d = textDlg
+  d.msg:SetText("")
+  if mode == "export" then
+    d.title:SetText(("Export profile '%s'"):format(name or "?"))
+    d.nameLabel:Hide() d.name:Hide()
+    d.edit:SetText(text or "")
+    d.ok.text:SetText("Select all")
+    d.ok:SetScript("OnClick", function() d.edit:SetFocus() d.edit:HighlightText() end)
+    d.msg:SetText("Press Ctrl+C to copy, then share the text.")
+    d:Show()
+    d.edit:SetFocus()
+    d.edit:HighlightText()
+  else
+    d.title:SetText("Import a profile: paste the text below (Ctrl+V)")
+    d.nameLabel:Show() d.name:Show()
+    d.name:SetText("")
+    d.edit:SetText("")
+    d.ok.text:SetText("Import")
+    d.ok:SetScript("OnClick", function()
+      local ok, res = ns.ImportProfile(d.name:GetText(), d.edit:GetText())
+      if ok then
+        ns.Print(("Profile '%s' imported (%d settings). Load it from the list."):format(strtrim(d.name:GetText()), res))
+        d:Hide()
+        if onDone then onDone() end
+      else
+        d.msg:SetText("|cffff5050" .. res .. "|r")
+      end
+    end)
+    d:Show()
+    d.edit:SetFocus()
+  end
+end
+
 function builders.profiles(parent)
   local row = CreateFrame("Frame", nil, parent)
   local MAXP = 10
-  row:SetSize(430, 200 + MAXP * 26)
+  row:SetSize(430, 210 + MAXP * 26)
   local intro = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   intro:SetPoint("TOPLEFT", 4, -2)
   intro:SetWidth(420)
@@ -1378,6 +1538,10 @@ function builders.profiles(parent)
   head:SetPoint("TOPLEFT", 4, -162)
   head:SetText("Saved profiles")
   head:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+  local imp = SmallButton(row, 190, 22)
+  imp:SetPoint("TOPLEFT", 210, -158)
+  imp.text:SetText("Import a profile...")
+  imp:SetScript("OnClick", function() ns.ProfileTextDialog("import", nil, nil, row.Refresh) end)
   local empty = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   empty:SetPoint("TOPLEFT", 8, -184)
   empty:SetText("None yet: type a name above and save.")
@@ -1388,17 +1552,20 @@ function builders.profiles(parent)
     line:SetPoint("TOPLEFT", 4, -180 - (i - 1) * 26)
     line.name = line:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     line.name:SetPoint("LEFT", 4, 0)
-    line.name:SetWidth(190)
+    line.name:SetWidth(140)
     line.name:SetJustifyH("LEFT")
-    line.load = SmallButton(line, 70, 20)
-    line.load:SetPoint("LEFT", 200, 0)
+    line.load = SmallButton(line, 55, 20)
+    line.load:SetPoint("LEFT", 148, 0)
     line.load.text:SetText("Load")
     line.over = SmallButton(line, 70, 20)
-    line.over:SetPoint("LEFT", line.load, "RIGHT", 6, 0)
+    line.over:SetPoint("LEFT", line.load, "RIGHT", 4, 0)
     line.over.text:SetText("Overwrite")
-    line.del = SmallButton(line, 60, 20)
-    line.del:SetPoint("LEFT", line.over, "RIGHT", 6, 0)
+    line.del = SmallButton(line, 55, 20)
+    line.del:SetPoint("LEFT", line.over, "RIGHT", 4, 0)
     line.del.text:SetText("Delete")
+    line.exp = SmallButton(line, 55, 20)
+    line.exp:SetPoint("LEFT", line.del, "RIGHT", 4, 0)
+    line.exp.text:SetText("Export")
     lines[i] = line
   end
   row.Refresh = function()
@@ -1412,8 +1579,10 @@ function builders.profiles(parent)
         line.load:SetScript("OnClick", function() ns.LoadProfile(n) row.Refresh() end)
         line.over:SetScript("OnClick", function() ns.SaveProfile(n) row.Refresh() end)
         line.del:SetScript("OnClick", function()
-          if IsShiftKeyDown() then ns.DeleteProfile(n) row.Refresh()
-          else ns.Print("Hold Shift and click Delete to delete '" .. n .. "'.") end
+          ns.Confirm(("Delete the profile '%s'?"):format(n), function() ns.DeleteProfile(n) row.Refresh() end)
+        end)
+        line.exp:SetScript("OnClick", function()
+          ns.ProfileTextDialog("export", n, ns.ExportProfile(n))
         end)
         line:Show()
       else
