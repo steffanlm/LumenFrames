@@ -282,9 +282,18 @@ local function NameTab(pre, corner, ...)
     Own(pre, { "slider", "classBadgeSize", "Class circle size", "style", min = 12, max = 40, step = 1 }),
     Own(pre, { "slider", "classBadgeX", "Class circle: nudge left / right", "style", min = -30, max = 30, step = 1 }),
     Own(pre, { "slider", "classBadgeY", "Class circle: nudge down / up", "style", min = -30, max = 30, step = 1 }),
-    Own(pre, { "slider", "roleIconSize", "Role icon size", "style", min = 6, max = 40, step = 1 }),
-    Own(pre, { "check", "roleStripe", "Role color stripe (tank blue, healer green)", "refresh" }),
+    H("Role icon (tank shield, healer plus)"),
+    Own(pre, { "check", "showTankIcon", "Show tank role icon", "refresh" }),
+    Own(pre, { "check", "showHealerIcon", "Show healer role icon", "refresh" }),
     Own(pre, { "check", "showDpsIcon", "Show damage role icon", "refresh" }),
+    Own(pre, { "slider", "roleIconSize", "Role icon size", "style", min = 6, max = 40, step = 1 }),
+    Own(pre, { "check", "roleIconFree", "Place the role icon anywhere on the frame", "style",
+      tip = "Off: at the start of the name line." }),
+    Own(pre, { "grid", "roleIconPos", "Role icon spot on the frame", "style",
+      enabledIf = function() local v = ns.db[pre .. "roleIconFree"] if v == nil then v = ns.db.roleIconFree end return v end }),
+    Own(pre, { "slider", "roleIconX", "Role icon: nudge left / right", "style", min = -80, max = 80, step = 1 }),
+    Own(pre, { "slider", "roleIconY", "Role icon: nudge down / up", "style", min = -40, max = 40, step = 1 }),
+    Own(pre, { "check", "roleStripe", "Role color stripe (tank blue, healer green)", "refresh" }),
   }
   return Add(t, ...)
 end

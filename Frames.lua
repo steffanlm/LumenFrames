@@ -96,7 +96,8 @@ local NAME_KEYS = { namePos = 1, nameX = 1, nameY = 1, nameSize = 1, levelSize =
   roleIconSize = 1, roleStripe = 1, showDpsIcon = 1, levelBadge = 1, levelBadgeSize = 1,
   levelBadgeX = 1, levelBadgeY = 1, levelBadgeStyle = 1, portraitGoldRing = 1, portraitRingThickness = 1, levelBadgeGridPos = 1, classBadgeGridPos = 1, classBadge = 1, classBadgeSize = 1, classBadgeX = 1, classBadgeY = 1,
   raidIcon = 1, raidIconPos = 1, raidIconGridPos = 1, raidIconSize = 1, raidIconX = 1, raidIconY = 1,
-  missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1 }
+  missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1,
+  showTankIcon = 1, showHealerIcon = 1, roleIconFree = 1, roleIconPos = 1, roleIconX = 1, roleIconY = 1 }
 ns.HEALTH_TEXT_KEYS, ns.MANA_TEXT_KEYS, ns.NAME_KEYS = HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS
 local OWN_KINDS = { player = "player_", target = "target_", tot = "tot_", pet = "pet_" }
 ns.OWN_KINDS = OWN_KINDS
@@ -398,17 +399,34 @@ local function UpdateColor(btn)
   UpdateBarColor(btn)
 end
 
+-- Which role icons a frame shows (per frame settings).
+local function RoleWanted(t, role)
+  if role == "DAMAGER" then return t.showDpsIcon end
+  if role == "TANK" then return t.showTankIcon ~= false end
+  if role == "HEALER" then return t.showHealerIcon ~= false end
+end
+-- Show or hide the role icon. Hidden on the name line it also gives up its
+-- room, so the class icon, level and name move left into its place.
+local function SetRoleIcon(btn, atlas, show)
+  local t = TDB(btn)
+  local size = t.roleIconSize or 12
+  if atlas and show then
+    btn.role:SetAtlas(atlas)
+    btn.role:SetSize(size, size)
+    btn.role:Show()
+  else
+    btn.role:Hide()
+    if not t.roleIconFree then btn.role:SetSize(0.001, size) end
+  end
+end
+ns.SetRoleIcon, ns.RoleWanted = SetRoleIcon, RoleWanted
+
 local function UpdateRole(btn)
   local db = ns.db
   local role = Readable(UnitGroupRolesAssigned(btn.unit))
   btn.roleName = role
   local atlas = role and ROLE_ATLAS[role]
-  if atlas and (role ~= "DAMAGER" or TDB(btn).showDpsIcon) then
-    btn.role:SetAtlas(atlas)
-    btn.role:Show()
-  else
-    btn.role:Hide()
-  end
+  SetRoleIcon(btn, atlas, atlas and RoleWanted(TDB(btn), role))
   local c = ROLE_COLORS[role or ""]
   if TDB(btn).roleStripe and c and role ~= "DAMAGER" then
     btn.roleStripe:SetColorTexture(c[1], c[2], c[3], 1)
@@ -1193,6 +1211,17 @@ local function LayoutNameLine(btn, healthOutside)
     btn.classIcon:SetPoint("RIGHT", badge and btn.name or btn.level, "LEFT", badge and -3 or -2, 0)
     btn.role:SetPoint("RIGHT", btn.classIcon, "LEFT", -2, 0)
   end
+  -- Role icon anywhere on the frame: the rest of the name line closes up.
+  if db.roleIconFree then
+    if pos:find("LEFT") then
+      btn.classIcon:ClearAllPoints()
+      btn.classIcon:SetPoint(pos, o, pos, 5 + x, iy + y)
+    end
+    local rp = db.roleIconPos or "TOPLEFT"
+    btn.role:ClearAllPoints()
+    btn.role:SetPoint(rp, btn.health or o, rp, db.roleIconX or 0, db.roleIconY or 0)
+    btn.role:SetDrawLayer("OVERLAY", 7)
+  end
 end
 
 -- Place a text at one of 9 spots, inside the frame or just outside it.
@@ -1456,7 +1485,7 @@ function ns.RestyleButton(btn)
   if ns.PlaceMissing then ns.PlaceMissing(btn) end
   ns.ApplyAuraMouse(btn)
   local ndb = TDB(btn)
-  btn.role:SetSize(ndb.roleIconSize, ndb.roleIconSize)
+  btn.role:SetSize((btn.role:IsShown() or ndb.roleIconFree) and ndb.roleIconSize or 0.001, ndb.roleIconSize)
   local party = not btn.isPlayer and not btn.kind
   local cs = (ndb.showClassIcon and not (btn.isPlayer and db.playerClassIcon == false)) and (party and (db.partyClassIconSize or ndb.roleIconSize) or ndb.roleIconSize) or 0.001
   -- In its own corner circle the class icon takes no room on the name line.
@@ -2057,7 +2086,7 @@ local function FillMock(btn, m, i)
 
   -- Role icon and stripe.
   local atlas = ROLE_ATLAS[m.role]
-  if atlas and (m.role ~= "DAMAGER" or db.showDpsIcon) then btn.role:SetAtlas(atlas) btn.role:Show() else btn.role:Hide() end
+  SetRoleIcon(btn, atlas, atlas and RoleWanted(TDB(btn), m.role))
   local rc = ROLE_COLORS[m.role]
   if db.roleStripe and m.role ~= "DAMAGER" then
     btn.roleStripe:SetColorTexture(rc[1], rc[2], rc[3], 1)
