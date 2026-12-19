@@ -276,7 +276,7 @@ ns.defaults = {
   raidSpacing = 3, raidPower = "healers", raidMaxDebuffs = 2, raidMaxBuffs = 2,
   raidGroupsHorizontal = false, raidSortByRole = false,
   petFrames = true, petHeight = 22, petMaxDebuffs = 2, petPos = "below", petX = 0, petY = 0,
-  -- Group helpers (Helpers.lua, Overheal.lua)
+  -- Group helpers (Helpers.lua)
   missingFort = true, missingSpirit = true, missingShadowProt = false, missingMotw = true, missingAI = true,
   missingSpiritAll = false, missingInnerFire = true,
   missingPos = "LEFT", missingX = 6, missingY = 1, missingSize = 14,
@@ -287,7 +287,7 @@ ns.defaults = {
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, announceOOMPct = 5, announceDrink = true,
   manaBreak = true, manaBreakGroupOnly = false, manaBreakSize = 12, manaBreakRegen = true, manaBreakGroupLine = true, manaBreakHideHidden = true,
-  overheal = true, overhealChat = true, -- chat box starts on /p after login or /reload when in a party
+
   partyNameClassColor = false,  -- party names in class color
   targetNameClassColor = false, totNameClassColor = false,
   partyShowDebuffs = true, partyShowBuffs = true,     -- buff / debuff icons per frame
@@ -506,8 +506,6 @@ SlashCmdList.LUMENFRAMES = function(msg)
     if ns.AuraDebug then ns.AuraDebug() end
   elseif cmd == "missing" then
     if ns.DebugMissing then ns.DebugMissing(rest) end
-  elseif cmd == "overheal" then
-    if ns.OverhealReport then ns.OverhealReport() end
   elseif cmd == "profile" then
     local orig = (msg or ""):match("^%S*%s*(.-)$") or ""
     local sub, name = orig:match("^(%S*)%s*(.-)$")

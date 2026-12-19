@@ -889,11 +889,6 @@ local SECTIONS = {
       ns.db.manaBreakX, ns.db.manaBreakY = nil, nil
       if ns.PlaceManaBreak then ns.PlaceManaBreak() end
     end },
-    H("Overheal"),
-    { "check", "overheal", "Track overheal on my direct heals", "refresh",
-      tip = "Built from your own heals and the heal numbers the game shows. HoT ticks and heals the game hides in combat aren't counted. /lumen overheal shows the totals." },
-    { "check", "overhealChat", "Post a summary in chat after each fight", "refresh" },
-    { "button", nil, "Show overheal totals now", fn = function() if ns.OverhealReport then ns.OverhealReport() end end },
   } },
   { "Profiles", {
     { "profiles" },

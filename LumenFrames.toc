@@ -22,6 +22,5 @@ PlayTime.lua
 Boats.lua
 Raid.lua
 Helpers.lua
-Overheal.lua
 Profiles.lua
 Options.lua
