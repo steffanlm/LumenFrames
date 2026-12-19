@@ -286,7 +286,7 @@ ns.defaults = {
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, showName = true, missingExpiring = true, missingExpireSecs = 30,
-  petShowDebuffs = true, petShowBuffs = false, petMaxBuffs = 2, petIconSize = 14,
+  pet_showLevel = false, petShowDebuffs = true, petShowBuffs = false, petMaxBuffs = 2, petIconSize = 14,
   petDebuffPos = "inside", petDebuffX = 0, petDebuffY = 0, petBuffPos = "right", petBuffX = 0, petBuffY = 0, announceOOMPct = 5, announceDrink = true,
   manaBreak = true, manaBreakGroupOnly = false, manaBreakSize = 12, manaBreakRegen = true, manaBreakGroupLine = true, manaBreakHideHidden = true,
 
