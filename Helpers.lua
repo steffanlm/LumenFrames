@@ -168,61 +168,90 @@ C_Timer.NewTicker(1, function()
 end)
 
 -- Called from Auras.lua after the buff read. auras: the unit's HELPFUL list.
+-- Buff state per player, saved from the last readable (out of combat) look:
+-- buffCache[guid][family key] = expiry time (GetTime base), true (on, no
+-- timer) or false (missing). In combat, when the game hides buffs, the
+-- reminders come from this, plus your own casts seen in combat.
+local buffCache = {}
+local function UnitOK(unit, inCombat)
+  -- In combat some of these may be hidden: then trust the cache.
+  local function Check(v, want)
+    v = Readable(v)
+    if v == nil then return inCombat end
+    return v == want
+  end
+  if not Check(UnitIsConnected(unit), true) then return false end
+  if not Check(UnitIsDeadOrGhost(unit), false) then return false end
+  if not Check(UnitIsPlayer(unit), true) then return false end
+  local inGroup = Readable(UnitIsUnit(unit, "player")) or Readable(UnitInParty(unit)) or Readable(UnitInRaid(unit))
+  if not inGroup and not (unit == "player" or unit:find("^party%d") or unit:find("^raid%d")) then return false end
+  return true
+end
+
 local function UpdateMissingReal(btn, unit, auras)
   if btn.missingExtra then for _, ic in pairs(btn.missingExtra) do ic:Hide() ns.MissingFlash(ic, false) end end
   btn.missing:Hide()
   ns.MissingFlash(btn.missing, false)
   local db = ns.db
   ns.PlaceMissing(btn)
-  if not db.missingBuffs or InCombatLockdown() or btn.isPet then return end
+  if not db.missingBuffs or btn.isPet or not unit then return end
   -- Your frame, party and raid frames only: never the target or its target,
   -- even when that's you.
   if btn.kind == "target" or btn.kind == "tot" then return end
-  if not auras or not Readable(UnitIsConnected(unit)) then return end
-  if Readable(UnitIsDeadOrGhost(unit)) ~= false then return end
-  if Readable(UnitIsPlayer(unit)) ~= true then return end
-  -- Only you and your group (not a random target, never an enemy).
-  local inGroup = Readable(UnitIsUnit(unit, "player")) or Readable(UnitInParty(unit)) or Readable(UnitInRaid(unit))
-  if not inGroup then return end
-  local have, hidden = {}, false
-  local expires = {} -- name -> seconds left (only buffs with a readable timer)
+  local inCombat = InCombatLockdown()
+  if not inCombat and not auras then return end
+  if not UnitOK(unit, inCombat) then return end
+  local guid = Readable(UnitGUID(unit))
   local now = GetTime()
-  for _, a in ipairs(auras) do
-    local n = Readable(a.name)
-    if n == nil then hidden = true else
-      have[n] = true
-      local exp, dur = Readable(a.expirationTime), Readable(a.duration)
-      if type(exp) == "number" and type(dur) == "number" and dur > 0 and exp > 0 then
-        local left = exp - now
-        if not expires[n] or left > expires[n] then expires[n] = left end
+  local cache = guid and buffCache[guid]
+  if not inCombat then
+    local have, hidden = {}, false
+    local expires = {} -- name -> expiry time (only buffs with a readable timer)
+    for _, a in ipairs(auras) do
+      local n = Readable(a.name)
+      if n == nil then hidden = true else
+        have[n] = true
+        local exp, dur = Readable(a.expirationTime), Readable(a.duration)
+        if type(exp) == "number" and type(dur) == "number" and dur > 0 and exp > 0 then
+          if not expires[n] or exp > expires[n] then expires[n] = exp end
+        end
       end
     end
+    if hidden then return end -- can't read every buff: don't nag
+    cache = {}
+    for _, fam in ipairs(MyFamilies()) do
+      local st = false
+      for _, name in ipairs(fam.names) do
+        if have[name] then
+          if expires[name] == nil then st = true break end -- one without a timer: fine
+          st = math.max(type(st) == "number" and st or 0, expires[name])
+        end
+      end
+      cache[fam.key] = st
+    end
+    if guid then buffCache[guid] = cache end
   end
-  if hidden then return end -- can't read every buff: don't nag
+  if not cache then return end -- in combat and never seen out of combat
   local mana = Readable(UnitPowerType(unit)) == ((Enum and Enum.PowerType and Enum.PowerType.Mana) or 0)
   local n = 0
   local soon = (db.missingExpiring ~= false) and (db.missingExpireSecs or 30) or 0
   btn.missingRecheck = nil
+  local isMe = Readable(UnitIsUnit(unit, "player")) == true or unit == "player"
   for _, fam in ipairs(MyFamilies()) do
-    local isMe = Readable(UnitIsUnit(unit, "player")) == true
     local wanted = db[fam.key] ~= false
     if wanted and fam.key == "missingShadowProt" and db.missingShadowProtOnShadow ~= false then
       local ago = ns.ShadowSeenAgo()
       wanted = ago ~= nil and ago <= (db.missingShadowProtWindow or 5) * 60
     end
-    if wanted and (not fam.selfOnly or isMe) and (not fam.manaOnly or mana or db.missingSpiritAll) then
-      local got, left = false, nil
-      for _, name in ipairs(fam.names) do
-        if have[name] then
-          got = true
-          if expires[name] == nil then left = nil break end -- one without a timer: fine
-          left = math.max(left or 0, expires[name])
-        end
-      end
+    local st = cache[fam.key]
+    if wanted and st ~= nil and (not fam.selfOnly or isMe) and (not fam.manaOnly or mana or db.missingSpiritAll) then
+      local got = st ~= false
+      local left = type(st) == "number" and (st - now) or nil
+      if left and left <= 0 then got, left = false, nil end -- ran out (also in combat)
       -- About to run out: show the reminder early, flashing.
       local expiring = got and left and soon > 0 and left <= soon
-      if got and left and soon > 0 and not expiring then
-        local at = now + left - soon
+      if got and left then
+        local at = expiring and (now + left + 0.2) or (now + left - soon)
         if not btn.missingRecheck or at < btn.missingRecheck then btn.missingRecheck = at end
       end
       if (not got or expiring) and n < 3 then
@@ -230,10 +259,11 @@ local function UpdateMissingReal(btn, unit, auras)
         local ic = MissingIcon(btn, n)
         ic.tex:SetTexture(SpellIcon(fam.cast))
         ic.auraUnit, ic.auraInstance, ic.auraSpell = nil, nil, nil
-        ic.lumenMissing = fam.cast
         -- Hover shows which buff is missing; clicks still go to the frame.
-        ic:EnableMouse(true)
-        if ic.SetMouseClickEnabled then ic:SetMouseClickEnabled(false) end
+        if not inCombat then
+          ic:EnableMouse(true)
+          if ic.SetMouseClickEnabled then ic:SetMouseClickEnabled(false) end
+        end
         ic.cd:Clear()
         -- Red border and "!" so a reminder never looks like a buff you have.
         ic.count:SetText("|cffff3030!|r")
@@ -245,6 +275,61 @@ local function UpdateMissingReal(btn, unit, auras)
     end
   end
 end
+
+-- Your own buff casts in combat: the cache learns them, so a reminder goes
+-- away when you rebuff someone mid-fight. Group versions (Prayer of...,
+-- Gift of..., Arcane Brilliance) count for the whole group.
+local GROUP_VERSION = { ["Prayer of Fortitude"] = true, ["Prayer of Spirit"] = true,
+  ["Prayer of Shadow Protection"] = true, ["Gift of the Wild"] = true, ["Arcane Brilliance"] = true }
+local function AllGroupUnits()
+  local list = { "player" }
+  if IsInRaid and IsInRaid() then
+    for i = 1, 40 do list[#list + 1] = "raid" .. i end
+  else
+    for i = 1, 4 do list[#list + 1] = "party" .. i end
+  end
+  return list
+end
+local castSent
+local castEv = CreateFrame("Frame")
+castEv:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
+castEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castEv:SetScript("OnEvent", function(_, event, _, a2, a3)
+  if event == "UNIT_SPELLCAST_SENT" then castSent = Readable(a2) return end
+  local click = ns.lastClickCast
+  local fresh = click and GetTime() - (click.t or 0) < 2
+  local name = SpellNameOf(a3) or (fresh and click.spell)
+  if not name then return end
+  local fam
+  for _, f in ipairs(MyFamilies()) do
+    for _, n in ipairs(f.names) do if n == name then fam = f end end
+  end
+  if not fam then return end
+  local units = {}
+  if GROUP_VERSION[name] then
+    units = AllGroupUnits()
+  else
+    local u = (fresh and click.spell == name and click.unit) or nil
+    if not u and castSent then
+      for _, g in ipairs(AllGroupUnits()) do
+        if UnitExists(g) and Readable(UnitName(g)) == castSent then u = g break end
+      end
+    end
+    if not u and UnitExists("target") and Readable(UnitIsFriend("player", "target")) then u = "target" end
+    units = { u or "player" }
+    if fam.selfOnly then units = { "player" } end
+  end
+  for _, u in ipairs(units) do
+    local g = UnitExists(u) and Readable(UnitGUID(u))
+    if g then
+      buffCache[g] = buffCache[g] or {}
+      buffCache[g][fam.key] = true -- on again (exact timer comes with the next out-of-combat look)
+    end
+  end
+  if ns.ForEachFrame and ns.UpdateAuras then
+    ns.ForEachFrame(function(b) ns.SafeCall("missing buffs", ns.UpdateAuras, b) end)
+  end
+end)
 
 -- /lumen missing: why a reminder does or doesn't show on your own frame.
 function ns.DebugMissing(unit)
