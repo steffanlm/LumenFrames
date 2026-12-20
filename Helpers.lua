@@ -135,6 +135,8 @@ local function MissingIcon(btn, i)
   return ic
 end
 
+ns.missingIcons = setmetatable({}, { __mode = "k" }) -- reminder icons that can cast on click
+
 -- Pulse a reminder icon (buff about to run out).
 function ns.MissingFlash(ic, on)
   if on and not ic.lumenFlash then
@@ -272,6 +274,8 @@ local function UpdateMissingReal(btn, unit, auras)
         else ic:SetBackdropBorderColor(1, 0.15, 0.15, 1) end
         ic.lumenMissing = expiring and (fam.cast .. (" (runs out in %d s)"):format(math.floor(left + 0.5))) or fam.cast
         ns.MissingFlash(ic, expiring)
+        ic.lumenCast, ic.lumenCastUnit, ic.lumenCastBtn = fam.cast, unit, btn
+        ns.missingIcons[ic] = true
         ic:Show()
       end
     end
@@ -373,6 +377,7 @@ function ns.UpdateMissingBuffs(btn, unit, auras)
     local fam = MyFamilies()[1]
     btn.missing.tex:SetTexture((fam and SpellIcon(fam.cast)) or 135987) -- Fortitude icon
     btn.missing.lumenMissing = (fam and fam.cast or "a group buff") .. " (sample)"
+    btn.missing.lumenCast = nil -- a sample: clicking it casts nothing
     btn.missing.cd:Clear()
     btn.missing.count:SetText("|cffff3030!|r")
     if btn.kind == "player" then btn.missing:SetBackdropBorderColor(0, 0, 0, 0)
@@ -1319,3 +1324,70 @@ function ns.DispelAlert(btn, unit, aura)
     pcall(PlaySound, snd, "Master")
   end
 end
+
+
+---------------------------------------------------------------------------
+-- Click a missing-buff icon to cast that buff on the player. Casting needs
+-- a secure button, so a small one lies over each shown reminder icon. It is
+-- only placed out of combat (the game locks secure buttons in combat); in
+-- combat it steps away and clicks go to the frame as before.
+---------------------------------------------------------------------------
+local clickPool = {}
+local function ClickFor(ic)
+  local b = clickPool[ic]
+  if b then return b end
+  b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+  b:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+  b:SetAttribute("type1", "spell")
+  if b.SetPassThroughButtons then pcall(b.SetPassThroughButtons, b, "RightButton", "MiddleButton", "Button4", "Button5") end
+  b:SetFrameStrata("HIGH")
+  b:HookScript("OnEnter", function(self)
+    local i = self.icon
+    if not i then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Missing: " .. tostring(i.lumenMissing or i.lumenCast or "?"), 1, 0.82, 0)
+    GameTooltip:AddLine("Click: cast " .. tostring(i.lumenCast), 0.6, 1, 0.6)
+    GameTooltip:Show()
+  end)
+  b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  b:Hide()
+  clickPool[ic] = b
+  return b
+end
+
+local function SyncMissingClicks()
+  if InCombatLockdown() then return end
+  local on = ns.db and ns.db.missingClickCast ~= false
+  for ic in pairs(ns.missingIcons) do
+    local btn = ic.lumenCastBtn
+    local ok = on and ic:IsVisible() and ic.lumenCast and ic.lumenCastUnit and btn
+      and btn.kind ~= "target" and btn.kind ~= "tot" and not btn.isPet
+    local b = clickPool[ic]
+    if ok then
+      b = b or ClickFor(ic)
+      b.icon = ic
+      b:SetAttribute("spell1", ic.lumenCast)
+      b:SetAttribute("unit", ic.lumenCastUnit)
+      b:ClearAllPoints()
+      b:SetAllPoints(ic)
+      b:Show()
+    elseif b and b:IsShown() then
+      b:Hide()
+      b:ClearAllPoints()
+    end
+  end
+end
+
+local mcEv = CreateFrame("Frame")
+mcEv:RegisterEvent("PLAYER_REGEN_DISABLED")
+mcEv:SetScript("OnEvent", function()
+  -- Still allowed here, just before combat locks secure buttons.
+  for _, b in pairs(clickPool) do pcall(b.Hide, b) pcall(b.ClearAllPoints, b) end
+end)
+local mcAcc = 0
+mcEv:SetScript("OnUpdate", function(_, dt)
+  mcAcc = mcAcc + dt
+  if mcAcc < 0.3 then return end
+  mcAcc = 0
+  ns.SafeCall("missing buff click", SyncMissingClicks)
+end)

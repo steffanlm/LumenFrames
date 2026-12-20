@@ -923,6 +923,8 @@ local SECTIONS = {
     H("Missing buffs (out of combat)"),
     { "check", "missingBuffs", "Show buffs of yours a group member is missing", "refresh",
       tip = "Grey icons on their frame. Every rank and the group version (Prayer of...) count as having it." },
+    { "check", "missingClickCast", "Click a reminder icon to cast that buff on the player", "refresh",
+      tip = "Out of combat only: in combat the game locks this, and clicks go to the frame as usual. Right-click still goes to the frame." },
     { "check", "missingExpiring", "Also flash the icon when one of your buffs is about to run out", "refresh",
       tip = "Player and party frames, out of combat (the game hides buff timers in combat)." },
     { "slider", "missingExpireSecs", "Start flashing this many seconds before it runs out", "refresh", min = 10, max = 600, step = 10,
