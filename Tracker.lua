@@ -412,7 +412,8 @@ end
 T.misses = { combat = 0, chat = 0, aura = 0 }
 local function TakeBack(how)
   local h = T.lastHarm
-  if not h or Now() - h.t > 2.5 then return false end
+  -- Up to 4 s: spells like Holy Fire fly a while before they hit (or miss).
+  if not h or Now() - h.t > 4 then return false end
   local list = T.byGUID[h.key]
   if list then
     list[h.id] = h.prev -- a refresh that missed: the old one is still ticking
@@ -446,7 +447,12 @@ end
 local MISS = { RESIST = true, IMMUNE = true, MISS = true, EVADE = true, REFLECT = true, DEFLECT = true }
 local function OnUnitCombat(unit, action, _, _, school)
   if unit ~= "target" then return end
-  action, school = Readable(action), Readable(school)
+  local ra, rs = Readable(action), Readable(school)
+  local rec = { action = ra, hidden = ra == nil, school = rs, t = Now(),
+    sinceCast = T.lastHarm and (Now() - T.lastHarm.t) or nil }
+  T.lastCombatText = rec
+  if ra == nil or MISS[ra] then T.lastMissText = rec end
+  action, school = ra, rs
   if not action or not MISS[action] then return end
   if school == 1 then return end
   TakeBack("combat")
@@ -511,6 +517,20 @@ function T.Debug()
   P(("  learned durations: %d spells"):format(n))
   P(("  misses taken back: %d from combat text, %d from chat, %d from an aura check"):format(
     T.misses.combat or 0, T.misses.chat or 0, T.misses.aura or 0))
+  local m = T.lastMissText
+  if m then
+    P(("  last miss/resist text on target: %s (school %s), %.0f s ago%s"):format(
+      m.hidden and "hidden by the game" or tostring(m.action), tostring(m.school), Now() - m.t,
+      m.sinceCast and (", %.1f s after your cast"):format(m.sinceCast) or ""))
+  end
+  local c = T.lastCombatText
+  if c then
+    P(("  last combat text on target: %s (school %s), %.0f s ago%s"):format(
+      c.hidden and "hidden by the game" or tostring(c.action), tostring(c.school), Now() - c.t,
+      c.sinceCast and (", %.1f s after your cast"):format(c.sinceCast) or ""))
+  else
+    P("  no combat text seen on a target yet")
+  end
   P(("  your HoTs: %d heal casts tracked, %d stored."):format(T.hotStats.casts, T.hotStats.tracked))
   local list = UnitExists("target") and T.Get("target")
   if list then
