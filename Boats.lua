@@ -112,6 +112,7 @@ local carried       -- { cont, x, y, t } the last spot we were carried to
 local last          -- { cont, x, y, t }
 local startPos      -- where the current run of "carried" samples began
 local lastArrival   -- { dock = d, t = t } after a ride ends
+local lastRide      -- { from = dock, to = dock, start = t, arrive = t } (this session)
 local dbg = {}      -- last sample, for /lumen boats
 
 -- A ride is only a guess until it ends: nothing is saved (and nothing is
@@ -152,6 +153,22 @@ local function OnArrival(cont, x, y, t)
       Clock(trip), #from.departures, from.period and (", every " .. Clock(from.period)) or ""))
   end
   d.lastArrival = t
+  -- Same boat both ways: one cycle time for the pair of docks.
+  if from.period and not d.period then d.period = from.period end
+  if d.period and not from.period then from.period = d.period end
+  -- There and back while staying aboard gives the cycle in one go:
+  -- left d, sailed here (trip), waited, left here (r.start), sails back
+  -- (trip again) and waits at d once more.
+  if lastRide and lastRide.from == d and lastRide.to == from and r.start - lastRide.arrive < 600 then
+    local waitHere = r.start - lastRide.arrive
+    from.wait = from.wait or waitHere
+    local P = (r.start - lastRide.start) + trip + (d.wait or waitHere)
+    if P >= MIN_CYCLE and P <= MAX_CYCLE then
+      if not from.period then from.period = P end
+      if not d.period then d.period = P end
+    end
+  end
+  lastRide = { from = from, to = d, start = r.start, arrive = t }
   lastArrival = { dock = d, t = t }
 end
 
@@ -290,26 +307,47 @@ local function Place()
 end
 ns.PlaceBoatTimer = function() Place() preview = GetTime() + 8 end
 
+-- The dock whose boat sails to d (the other end of the route), if learned.
+local function SourceFor(d)
+  for _, e in ipairs(Docks()) do
+    if e ~= d and e.destCont and e.trip and FindDock(e.destCont, e.destX, e.destY) == d then return e end
+  end
+end
+
+-- The first time t0 + k * P that is still ahead (k may be 0 or more).
+local function NextAfter(t0, P, now)
+  if t0 >= now then return t0 end
+  return t0 + math.ceil((now - t0) / P) * P
+end
+
 local function Line(d, now)
-  local dest = d.dest and ("Boat to " .. d.dest) or "Boat"
+  local src = SourceFor(d)
+  local dest = (d.dest and ("Boat to " .. d.dest)) or (src and src.name and ("Boat to " .. src.name)) or "Boat"
   if ride and ride.dock == d and Now() - ride.start >= MIN_TRIP then return dest .. ": |cff40ff40on its way|r" end
-  if not d.period or #d.departures == 0 then
-    return dest .. ": |cff8a8a8aride it twice from here to learn its times|r"
+  local P = d.period or (src and src.period)
+  if not P then
+    return dest .. ": |cff8a8a8aride it there and back once (staying aboard) to learn its times|r"
   end
-  local lastDep = d.departures[#d.departures]
-  local P = d.period
-  local nextDep = lastDep + math.ceil((now - lastDep) / P) * P
-  if nextDep - now > P - 1 then nextDep = nextDep - P end
-  local leaves = nextDep - now
-  local s = dest .. ":  leaves in |cffffd100" .. Clock(math.max(0, leaves)) .. "|r"
-  if d.wait then
-    local arrives = leaves - d.wait
-    if arrives > 0 then
-      s = s .. "   arrives in |cffffd100" .. Clock(arrives) .. "|r"
-    else
-      s = s .. "   |cff40ff40at the dock now|r"
-    end
+  -- Next departure from here: seen here, or worked out from the other end.
+  local dep, depGuess
+  if #d.departures > 0 then dep = NextAfter(d.departures[#d.departures], P, now) end
+  -- Next arrival here: it left the other end and takes "trip" to get here.
+  local arr
+  if src and #src.departures > 0 then
+    arr = NextAfter(src.departures[#src.departures] + src.trip, P, now)
+  elseif dep and d.wait then
+    arr = NextAfter(dep - d.wait, P, now)
   end
+  if not dep and arr then dep, depGuess = arr + (d.wait or 45), not d.wait end
+  if not dep then return dest .. ": |cff8a8a8aride it from here once more to learn its times|r" end
+  local leaves = dep - now
+  local s = dest .. ":"
+  if arr and arr < dep then
+    s = s .. "  arrives in |cffffd100" .. Clock(arr - now) .. "|r"
+  elseif d.wait or arr then
+    s = s .. "  |cff40ff40at the dock now|r"
+  end
+  s = s .. "   leaves in |cffffd100" .. (depGuess and "~" or "") .. Clock(math.max(0, leaves)) .. "|r"
   return s
 end
 
@@ -322,7 +360,7 @@ local function Update()
   local now = Now()
   if cont then
     for _, d in ipairs(Docks()) do
-      if d.dest and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 100) then
+      if (d.dest or SourceFor(d)) and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 100) then
         lines[#lines + 1] = Line(d, now)
       end
     end
