@@ -879,7 +879,8 @@ local SECTIONS = {
       { "slider", "petIconSize", "Icon size", "style", min = 8, max = 30, step = 1 },
     } },
   } },
-  { "Group helpers", {
+  { "Group helpers", ownSubs = true, subs = {
+    { "Missing buffs", {
     H("Missing buffs (out of combat)"),
     { "check", "missingBuffs", "Show buffs of yours a group member is missing", "refresh",
       tip = "Grey icons on their frame. Every rank and the group version (Prayer of...) count as having it." },
@@ -899,6 +900,8 @@ local SECTIONS = {
     { "check", "missingInnerFire", "Inner Fire (your own frame)", "refresh" },
     { "check", "missingMotw", "Mark of the Wild (druid)", "refresh" },
     { "check", "missingAI", "Arcane Intellect (mage)", "refresh" },
+    } },
+    { "Resurrection", {
     H("Resurrection"),
     { "check", "resTracker", "Show who is resurrecting a dead player", "refresh",
       tip = "On the dead player's frame: 'Res: name' while someone casts, then 'Res pending' until they accept (up to a minute)." },
@@ -906,6 +909,8 @@ local SECTIONS = {
     { "check", "resDoubleWarn", "Warn when you and someone else res the same player", "refresh",
       tip = "A red warning on screen when your res and another one go to the same dead player, or that player already has a res waiting. Who others res is guessed from their target." },
     { "check", "resDoubleSound", "Play a sound with that warning", "refresh" },
+    } },
+    { "Cooldowns", {
     H("Cooldowns"),
     { "check", "cdBar", "Show a row with your big heals and cooldowns", "refresh",
       tip = "The game draws the countdown, so it keeps running in combat. Unlock frames to drag the row." },
@@ -918,6 +923,8 @@ local SECTIONS = {
       if ns.PlaceCooldownBar then ns.PlaceCooldownBar() end
     end },
     { "cooldownspells" },
+    } },
+    { "Announce", {
     H("Announce in party chat"),
     { "check", "announceOOM", "Say \"OOM\" when your mana gets low in combat", "refresh",
       tip = "Once per fight (again only after you're back above the limit + 10%), at most every 30 seconds. Only in a group." },
@@ -928,6 +935,8 @@ local SECTIONS = {
       enabledIf = function() return ns.db.announceCC ~= false end },
     { "check", "announceDrink", "Say \"Drinking\" when you start eating or drinking", "refresh",
       tip = "When a Drink, Food or Refreshment buff appears on you. At most every 20 seconds. Only in a group." },
+    } },
+    { "Mana box", {
     H("Mana break"),
     { "check", "manaBreak", "Show group mana and the 5-second rule", "refresh",
       tip = "A small box: the group's average mana, and how long until your mana regen restarts after your last spell. Unlock frames to drag it." },
@@ -944,6 +953,7 @@ local SECTIONS = {
       ns.db.manaBreakX, ns.db.manaBreakY = nil, nil
       if ns.PlaceManaBreak then ns.PlaceManaBreak() end
     end },
+    } },
   } },
   { "Profiles", {
     { "profiles" },
@@ -983,8 +993,12 @@ local SECTIONS = {
 }
 
 -- One check per cooldown of your class in the cooldown row.
+local cdLists = {}
 for _, sec in ipairs(SECTIONS) do
-  local list = type(sec[2]) == "table" and sec[2] or {}
+  if type(sec[2]) == "table" then cdLists[#cdLists + 1] = sec[2] end
+  for _, sub in ipairs(sec.subs or {}) do cdLists[#cdLists + 1] = sub[2] end
+end
+for _, list in ipairs(cdLists) do
   for i = #list, 1, -1 do
     if type(list[i]) == "table" and list[i][1] == "cooldownspells" then
       table.remove(list, i)
