@@ -399,6 +399,13 @@ f:SetScript("OnEvent", function(_, event, arg1)
       LumenFramesDB.hotGradFlipped = true
     end
     if ns.MigrateTextSettings then ns.MigrateTextSettings(LumenFramesDB) end
+    if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
+      local d = LumenFramesDB
+      d.pet_namePos, d.pet_nameX, d.pet_nameY, d.pet_nameSize = "LEFT", 0, 0, 10
+      d.pet_healthTextPos, d.pet_healthTextX, d.pet_healthTextY, d.pet_healthTextSize = "RIGHT", 0, 0, 10
+      d.pet_showMaxHealth, d.pet_textOutside = false, "none"
+      d.petTextV1 = true
+    end
     if not LumenFramesDB.critPredV2 then -- asked for: full height, fainter
       LumenFramesDB.critPredFull, LumenFramesDB.critPredAlpha = true, 0.3
       LumenFramesDB.critPredV2 = true
