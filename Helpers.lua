@@ -267,7 +267,9 @@ local function UpdateMissingReal(btn, unit, auras)
         ic.cd:Clear()
         -- Red border and "!" so a reminder never looks like a buff you have.
         ic.count:SetText("|cffff3030!|r")
-        ic:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+        -- Player frame: no red border (asked for); the "!" still marks it.
+        if btn.kind == "player" then ic:SetBackdropBorderColor(0, 0, 0, 0)
+        else ic:SetBackdropBorderColor(1, 0.15, 0.15, 1) end
         ic.lumenMissing = expiring and (fam.cast .. (" (runs out in %d s)"):format(math.floor(left + 0.5))) or fam.cast
         ns.MissingFlash(ic, expiring)
         ic:Show()
@@ -373,7 +375,8 @@ function ns.UpdateMissingBuffs(btn, unit, auras)
     btn.missing.lumenMissing = (fam and fam.cast or "a group buff") .. " (sample)"
     btn.missing.cd:Clear()
     btn.missing.count:SetText("|cffff3030!|r")
-    btn.missing:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+    if btn.kind == "player" then btn.missing:SetBackdropBorderColor(0, 0, 0, 0)
+    else btn.missing:SetBackdropBorderColor(1, 0.15, 0.15, 1) end
     btn.missing:Show()
     btn.missing:SetAlpha(0.5)
   else
