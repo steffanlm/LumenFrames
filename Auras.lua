@@ -445,6 +445,12 @@ local function UpdateEnemyAuras(btn, unit, cfg)
   -- Fall back to all debuffs if this client rejects the "mine only" filter.
   local list = QueryAuras(unit, filter, cfg.maxDebuffs) or QueryAuras(unit, "HARMFUL", cfg.maxDebuffs)
   local T = ns.DebuffTracker
+  -- In combat the game sometimes answers with an empty list instead of
+  -- refusing: then the debuffs we tracked ourselves are the better answer.
+  if list and #list == 0 and InCombatLockdown() and T and db.trackMyDebuffs ~= false then
+    local tracked = T.Get(unit)
+    if tracked and #tracked > 0 then list = nil end
+  end
   if list then
     for _, aura in ipairs(list) do
       if shown >= cfg.maxDebuffs then break end

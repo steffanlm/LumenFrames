@@ -454,8 +454,11 @@ local function OnUnitCombat(unit, action, _, _, school)
   if ra == nil or MISS[ra] then T.lastMissText = rec end
   action, school = ra, rs
   if not action or not MISS[action] then return end
-  if school == 1 then return end
-  TakeBack("combat")
+  -- Only a spell school we can read and that isn't physical. A hidden school
+  -- used to count too, so the group's missed melee swings took back DoTs
+  -- that had landed.
+  if not school or school == 1 then return end
+  if TakeBack("combat") then T.lastTakeBack = { how = action, school = school, t = Now() } end
 end
 
 -- Older clients also write it to chat: "Your Shadow Word: Pain was resisted by X."
@@ -466,7 +469,7 @@ local function OnChat(msg)
   if not msg:find(h.name, 1, true) then return end
   if msg:find("resist") or msg:find("immune") or msg:find("miss") or msg:find("evade")
     or msg:find("reflect") or msg:find("fail") then
-    TakeBack("chat")
+    if TakeBack("chat") then T.lastTakeBack = { how = "chat: " .. msg, t = Now() } end
   end
 end
 
@@ -517,6 +520,11 @@ function T.Debug()
   P(("  learned durations: %d spells"):format(n))
   P(("  misses taken back: %d from combat text, %d from chat, %d from an aura check"):format(
     T.misses.combat or 0, T.misses.chat or 0, T.misses.aura or 0))
+  local tb = T.lastTakeBack
+  if tb then
+    P(("  last DoT taken back: %s%s, %.0f s ago"):format(tostring(tb.how),
+      tb.school and (" (school " .. tb.school .. ")") or "", Now() - tb.t))
+  end
   local m = T.lastMissText
   if m then
     P(("  last miss/resist text on target: %s (school %s), %.0f s ago%s"):format(
