@@ -624,10 +624,14 @@ end
 -- the leader or an assistant mark.
 ---------------------------------------------------------------------------
 local MARKERS = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+-- Setting a marker is protected on this client ("only available to the
+-- Blizzard UI"), so the row is made of secure buttons (the game's own
+-- "raidtarget" action, or a /tm macro), opened by a secure right-click on
+-- the portrait. That way it also works in combat.
 local markerMenu
 local function MarkerMenu()
   if markerMenu then return markerMenu end
-  local m = CreateFrame("Frame", "LumenMarkerMenu", UIParent, "BackdropTemplate")
+  local m = CreateFrame("Frame", "LumenMarkerMenu", UIParent, "SecureHandlerBaseTemplate,BackdropTemplate")
   m:SetFrameStrata("DIALOG")
   m:SetClampedToScreen(true)
   m:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -636,11 +640,22 @@ local function MarkerMenu()
   local size, gap = 24, 3
   m:SetSize(9 * (size + gap) + gap, size + 2 * gap)
   m.btns = {}
+  local useAction = SECURE_ACTIONS and SECURE_ACTIONS.raidtarget
   for i = 1, 9 do
-    local b = CreateFrame("Button", nil, m)
+    local b = CreateFrame("Button", nil, m, "SecureActionButtonTemplate")
     b:SetSize(size, size)
     b:SetPoint("LEFT", gap + (i - 1) * (size + gap), 0)
+    b:RegisterForClicks("AnyUp", "AnyDown")
     local idx = i <= 8 and (9 - i) or 0 -- skull first, like the game's menu
+    if useAction then
+      b:SetAttribute("type", "raidtarget")
+      b:SetAttribute("unit", "target")
+      b:SetAttribute("action", idx > 0 and "toggle" or "clear")
+      b:SetAttribute("marker", idx)
+    else
+      b:SetAttribute("type", "macro")
+      b:SetAttribute("macrotext", "/tm " .. idx)
+    end
     b.tex = b:CreateTexture(nil, "ARTWORK")
     b.tex:SetAllPoints()
     if idx > 0 then
@@ -653,63 +668,78 @@ local function MarkerMenu()
     b.sel:SetPoint("BOTTOMRIGHT", 2, -2)
     b.sel:SetColorTexture(1, 0.82, 0, 0.6)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b:SetScript("OnClick", function()
-      if UnitExists("target") then
-        local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
-        -- Picking the marker it already has takes it off.
-        SetRaidTarget("target", (idx > 0 and cur ~= idx) and idx or 0)
-      end
-      m:Hide()
-    end)
-    b:SetScript("OnEnter", function(self)
+    -- Close the row after a pick (in the restricted environment, so it works in combat).
+    -- Only on the button's release, so the click itself always gets through.
+    SecureHandlerWrapScript(b, "OnClick", m, [[ return nil, true ]], [[ if not down then owner:Hide() end ]])
+    b:HookScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:SetText(idx > 0 and MARKERS[idx] or "Clear marker")
       GameTooltip:Show()
     end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:HookScript("OnLeave", function() GameTooltip:Hide() end)
     b.idx = idx
     m.btns[i] = b
   end
-  -- Closes by itself when the mouse has been away from it for a moment.
-  local away = 0
-  m:SetScript("OnUpdate", function(self, dt)
-    if self:IsMouseOver() or (self.owner and self.owner:IsMouseOver()) then away = 0 return end
-    away = away + dt
-    if away > 1.5 then self:Hide() end
+  m:HookScript("OnShow", function(self)
+    local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
+    for _, b in ipairs(self.btns) do b.sel:SetShown(b.idx > 0 and b.idx == cur) end
   end)
-  m:SetScript("OnShow", function() away = 0 end)
   m:RegisterEvent("PLAYER_TARGET_CHANGED")
-  m:SetScript("OnEvent", function(self) self:Hide() end)
-  tinsert(UISpecialFrames, "LumenMarkerMenu") -- Escape closes it
+  m:SetScript("OnEvent", function(self) if not InCombatLockdown() then self:Hide() end end)
   m:Hide()
   markerMenu = m
   return m
 end
 
-local function ShowMarkerMenu(owner)
-  if not UnitExists("target") then return end
-  local m = MarkerMenu()
-  local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
-  for _, b in ipairs(m.btns) do b.sel:SetShown(b.idx > 0 and b.idx == cur) end
-  m.owner = owner
-  m:ClearAllPoints()
-  m:SetPoint("BOTTOM", owner, "TOP", 0, 4)
-  m:Show()
-end
-
 local function SetupMarkerClick(f)
-  local p = f.portrait
-  p:EnableMouse(true)
-  p:SetScript("OnMouseUp", function(self, button)
-    if button == "RightButton" and ns.db.targetMarkerMenu ~= false then ShowMarkerMenu(self) end
-  end)
-  p:SetScript("OnEnter", function(self)
-    if ns.db.targetMarkerMenu == false or not UnitExists("target") then return end
+  local m = MarkerMenu()
+  -- A secure button lying over the portrait. It's parented to the target
+  -- frame (secure), not to the portrait, and follows the portrait's size.
+  local o = CreateFrame("Button", "LumenMarkerOpener", f, "SecureHandlerClickTemplate")
+  o:SetFrameLevel(f:GetFrameLevel() + 20)
+  o:RegisterForClicks("RightButtonUp")
+  o:SetFrameRef("menu", m)
+  o:SetAttribute("_onclick", [[
+    local m = self:GetFrameRef("menu")
+    if m:IsShown() then m:Hide() return end
+    if not UnitExists("target") then return end
+    m:ClearAllPoints()
+    m:SetPoint("BOTTOM", self, "TOP", 0, 4)
+    m:Show()
+    m:RegisterAutoHide(1.5)
+    m:AddToAutoHide(self)
+  ]])
+  o:HookScript("OnEnter", function(self)
+    if not UnitExists("target") then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Right-click: raid marker", 1, 0.82, 0)
     GameTooltip:Show()
   end)
-  p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  o:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  -- Out of combat: match the portrait (spot, size, shown) and the setting.
+  local function Sync()
+    if InCombatLockdown() then return end
+    local p = f.portrait
+    local on = ns.db and ns.db.targetMarkerMenu ~= false and p:IsShown()
+    if on then
+      local w, h = p:GetSize()
+      o:SetSize(w or 40, h or 40)
+      o:ClearAllPoints()
+      o:SetPoint("LEFT", f, "RIGHT", 3, 0)
+      o:Show()
+    else
+      o:Hide()
+      m:Hide()
+    end
+  end
+  local t = CreateFrame("Frame")
+  local acc = 0
+  t:SetScript("OnUpdate", function(_, dt)
+    acc = acc + dt
+    if acc < 1 then return end
+    acc = 0
+    ns.SafeCall("marker menu", Sync)
+  end)
 end
 
 local function MakeFrame(name, unit, kind)
