@@ -273,14 +273,25 @@ local function HealTarget()
 end
 
 local TOKENS = { "player", "target", "party1", "party2", "party3", "party4" }
+-- HoTs and buff snapshots are kept per player (GUID), so the target frame
+-- shows the right ones after you switch targets in combat. Without a
+-- readable GUID they fall back to the unit token.
+local function Key(unit) return GUIDOf(unit) or unit end
+T.Key = Key
 local function PutHoT(unit, id, dur)
   local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
   local e = { id = id, start = Now(), dur = dur, icon = Readable(icon) or icon }
-  -- Store under every token that is the same unit (party1 may also be your target).
-  for _, tok in ipairs(TOKENS) do
-    if tok == unit or SameUnit(tok, unit) then
-      T.hots[tok] = T.hots[tok] or {}
-      T.hots[tok][id] = e
+  local g = GUIDOf(unit)
+  if g then
+    T.hots[g] = T.hots[g] or {}
+    T.hots[g][id] = e
+  else
+    -- Store under every token that is the same unit (party1 may also be your target).
+    for _, tok in ipairs(TOKENS) do
+      if tok == unit or SameUnit(tok, unit) then
+        T.hots[tok] = T.hots[tok] or {}
+        T.hots[tok][id] = e
+      end
     end
   end
   T.hotStats.tracked = T.hotStats.tracked + 1
@@ -306,20 +317,21 @@ function T.Snapshot(unit)
       list[#list + 1] = e
     end
   end
-  T.snap[unit] = list
+  T.snap[Key(unit)] = list
 end
 
 -- Buffs to show when the game refuses the real read: the snapshot from
 -- before combat plus what you cast since. all = false: only yours.
 function T.GetHoTs(unit, all)
   local out, seen, now = {}, {}, Now()
-  local list = T.hots[unit]
+  local key = Key(unit)
+  local list = T.hots[key] or (key ~= unit and T.hots[unit]) or nil
   if list then
     for id, e in pairs(list) do
       if now > e.start + e.dur then list[id] = nil else out[#out + 1] = e; seen[id] = true end
     end
   end
-  for _, e in ipairs(T.snap[unit] or {}) do
+  for _, e in ipairs(T.snap[key] or {}) do
     local alive = e.dur == 0 or now < e.start + e.dur
     if alive and not seen[e.id] and (all or e.mine) then out[#out + 1] = e; seen[e.id] = true end
   end

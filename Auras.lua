@@ -563,6 +563,10 @@ function ns.UpdateAuras(btn)
   local buffFilter = all and "HELPFUL" or "HELPFUL|PLAYER"
   local mine = QueryAuras(unit, buffFilter, all and 40 or math.max(maxBuffs, 1))
   if mine == nil and all then mine = QueryAuras(unit, "HELPFUL|PLAYER", math.max(maxBuffs, 1)) end
+  -- In combat the game sometimes answers with an empty list instead of
+  -- refusing: then show what we know (snapshot + your own casts) instead
+  -- of nothing (seen on the tank as target).
+  if mine and #mine == 0 and InCombatLockdown() and T and T.GetHoTs and T.GetHoTs(unit, all) then mine = nil end
   local b = 0
   if mine and all then
     -- Your own buffs and HoTs first, so others' buffs never push them off.
