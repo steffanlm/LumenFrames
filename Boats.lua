@@ -102,6 +102,99 @@ local function LearnCycle(d, t)
   while #d.departures > 10 do table.remove(d.departures, 1) end
 end
 
+
+---------------------------------------------------------------------------
+-- Known timetables (WoW Forever). Each ship runs a fixed loop of P seconds;
+-- per stop: name, continent, x, y (UnitPosition order), and when in the
+-- loop it arrives and leaves. Taken from the transport paths that the
+-- Forever addons NaowhForever and Guild Ledger publish (both agree within a
+-- fraction of a second). Where on the loop a ship is right now isn't known
+-- until one ride (or one departure Lumen saw earlier) sets its clock.
+---------------------------------------------------------------------------
+local SHIPS = {
+  { name = "The Bravery", kind = "Boat", P = 486.155, stops = {
+    { "Menethil Harbor", 0, -3709.5, -575.1, 43.530, 103.554 },
+    { "Southshore", 0, -1102.6, -554.7, 245.597, 305.621 },
+    { "Auberdine", 1, 6406.2, 823.1, 390.196, 450.219 } } },
+  { name = "The Lady Mehley", kind = "Boat", P = 329.313, stops = {
+    { "Menethil Harbor", 0, -3905.2, -585.8, 54.297, 114.325 },
+    { "Theramore", 1, -4016.4, -4740.6, 217.967, 277.995 } } },
+  { name = "The Moonspray", kind = "Boat", P = 316.251, stops = {
+    { "Rut'theran Village", 1, 8533.7, 1025.1, 41.862, 101.875 },
+    { "Auberdine", 1, 6594.4, 759.8, 206.420, 266.433 } } },
+  { name = "Stormwind ferry", kind = "Boat", P = 247.081, stops = {
+    { "Auberdine", 1, 6548.3, 942.2, 34.802, 94.825 },
+    { "Stormwind Harbor", 0, -8654.5, 1344.4, 162.080, 222.103 } } },
+  { name = "The Maiden's Fancy", kind = "Boat", P = 350.818, stops = {
+    { "Ratchet", 1, -1005.6, -3841.6, 66.861, 126.887 },
+    { "Booty Bay", 0, -14277.7, 582.9, 233.741, 293.768 } } },
+  { name = "Feathermoon Ferry", kind = "Boat", P = 317.038, stops = {
+    { "the Forgotten Coast", 1, -4347.8, 2444.4, 90.127, 150.150 },
+    { "Feathermoon", 1, -4197.3, 3286.6, 287.026, 30.012 } } },
+  { name = "Powderfuse ferry", kind = "Boat", P = 271.091, stops = {
+    { "Steamwheedle Port", 1, -6932.6, -4950.8, 37.913, 97.936 },
+    { "Powderfuse Port", 0, -8232.3, -5800.8, 174.415, 234.438 } } },
+  { name = "The Iron Eagle", kind = "Zeppelin", P = 303.463, stops = {
+    { "Grom'gol", 0, -12464.0, 231.6, 38.573, 98.603 },
+    { "Orgrimmar", 1, 1360.9, -4631.3, 203.559, 263.589 } } },
+  { name = "The Purple Princess", kind = "Zeppelin", P = 333.044, stops = {
+    { "Grom'gol", 0, -12406.9, 211.8, 53.810, 113.840 },
+    { "Undercity", 0, 2062.6, 235.3, 230.877, 290.907 } } },
+  { name = "The Thundercaller", kind = "Zeppelin", P = 356.284, stops = {
+    { "Orgrimmar", 1, 1318.1, -4658.0, 49.775, 109.793 },
+    { "Undercity", 0, 2062.4, 293.0, 240.706, 300.725 } } },
+  { name = "Dalaran zeppelin", kind = "Zeppelin", P = 358.672, stops = {
+    { "Dalaran", 0, 544.8, 424.2, 85.102, 145.125 },
+    { "Zephras Isle", 2991, 1848.3, 569.1, 252.637, 312.660 } } },
+  { name = "Mulgore zeppelin", kind = "Zeppelin", P = 320.417, stops = {
+    { "Mulgore", 1, -802.0, 366.5, 78.412, 138.436 },
+    { "Zephras Isle", 2991, 1952.5, 1019.1, 222.196, 252.208 } } },
+}
+local KNOWN_MATCH = 120 -- yards from a timetable dock
+
+-- Distance to a timetable stop. The two map APIs disagree on which axis
+-- comes first, so either order counts.
+local function StopDist(st, cont, x, y)
+  if st[2] ~= cont then return math.huge end
+  local a = math.sqrt((st[3] - x) ^ 2 + (st[4] - y) ^ 2)
+  local b = math.sqrt((st[3] - y) ^ 2 + (st[4] - x) ^ 2)
+  return math.min(a, b)
+end
+
+local function Anchors()
+  ns.db.boatAnchors = ns.db.boatAnchors or {}
+  return ns.db.boatAnchors
+end
+
+-- Set a ship's clock: it left stop i at time t.
+local function SetAnchor(ship, i, t, src)
+  Anchors()[ship.name] = { t = t - ship.stops[i][6], at = Now(), src = src }
+end
+
+-- A finished ride from (c1,x1,y1) at t1 to (c2,x2,y2) at t2: which ship was it?
+local function MatchRide(c1, x1, y1, t1, c2, x2, y2, t2)
+  local best, bi, bd
+  for _, ship in ipairs(SHIPS) do
+    local n = #ship.stops
+    for i, st in ipairs(ship.stops) do
+      local d1 = StopDist(st, c1, x1, y1)
+      local d2 = StopDist(ship.stops[i % n + 1], c2, x2, y2)
+      if d1 <= KNOWN_MATCH and d2 <= KNOWN_MATCH * 1.5 and (not bd or d1 + d2 < bd) then
+        best, bi, bd = ship, i, d1 + d2
+      end
+    end
+  end
+  if not best then return end
+  -- Departure and arrival each give the clock; average the two.
+  local P = best.P
+  local nxt = best.stops[bi % #best.stops + 1]
+  local a = t1 - best.stops[bi][6]
+  local b = t2 - nxt[5]
+  b = b + math.floor((a - b) / P + 0.5) * P
+  Anchors()[best.name] = { t = (a + b) / 2, at = Now(), src = "ride" }
+  return best
+end
+
 ---------------------------------------------------------------------------
 -- Ride detection
 ---------------------------------------------------------------------------
@@ -121,6 +214,13 @@ local dbg = {}      -- last sample, for /lumen boats
 local function OnDeparture(cont, x, y, t)
   ride = { cont = cont, x = x, y = y, start = t, name = PlaceName(),
     dock = FindDock(cont, x, y), minV = math.huge, maxV = 0, n = 0 }
+  local bd
+  for _, ship in ipairs(SHIPS) do
+    for _, st in ipairs(ship.stops) do
+      local dd = StopDist(st, cont, x, y)
+      if dd <= KNOWN_MATCH and (not bd or dd < bd) then ride.known, bd = ship, dd end
+    end
+  end
 end
 
 local function OnArrival(cont, x, y, t)
@@ -145,12 +245,14 @@ local function OnArrival(cont, x, y, t)
     from.wait = r.start - lastArrival.t
   end
   LearnCycle(from, r.start)
+  local ship = MatchRide(r.cont, r.x, r.y, r.start, cont, x, y, t)
   local d = GetDock(cont, x, y)
   from.dest, from.trip = d.name, trip
   from.destCont, from.destX, from.destY = cont, x, y
   if ns.db.boatChat ~= false then
     ns.Print(("Boat %s -> %s noted: trip %s (%d departures seen%s)."):format(from.name or "?", d.name or "?",
       Clock(trip), #from.departures, from.period and (", every " .. Clock(from.period)) or ""))
+    if ship then ns.Print(("That was %s: its clock is set, so every stop on its route now shows times."):format(ship.name)) end
   end
   d.lastArrival = t
   -- Same boat both ways: one cycle time for the pair of docks.
@@ -316,7 +418,6 @@ end
 
 -- The first time t0 + k * P that is still ahead (k may be 0 or more).
 local function NextAfter(t0, P, now)
-  if t0 >= now then return t0 end
   return t0 + math.ceil((now - t0) / P) * P
 end
 
@@ -351,6 +452,55 @@ local function Line(d, now)
   return s
 end
 
+
+-- No clock for a ship yet: a departure Lumen saw at one of its docks earlier
+-- sets it too.
+local function AnchorFromLearned(ship)
+  for _, d in ipairs(Docks()) do
+    if #d.departures > 0 then
+      for i, st in ipairs(ship.stops) do
+        if StopDist(st, d.cont, d.x, d.y) <= KNOWN_MATCH then
+          SetAnchor(ship, i, d.departures[#d.departures], "seen")
+          return Anchors()[ship.name]
+        end
+      end
+    end
+  end
+end
+
+-- Lines for timetable docks near you; also returns whether any matched.
+local function KnownLines(cont, x, y, now, lines)
+  local range = math.max(ns.db.boatRange or 100, KNOWN_MATCH)
+  local any = false
+  for _, ship in ipairs(SHIPS) do
+    local n = #ship.stops
+    for i, st in ipairs(ship.stops) do
+      if StopDist(st, cont, x, y) <= range then
+        any = true
+        local dest = ship.kind .. " to " .. ship.stops[i % n + 1][1]
+        local an = Anchors()[ship.name] or AnchorFromLearned(ship)
+        if ride and ride.known == ship and now - ride.start >= MIN_TRIP then
+          lines[#lines + 1] = dest .. ": |cff40ff40on its way|r"
+        elseif not an then
+          lines[#lines + 1] = dest .. ": every " .. Clock(ship.P) .. "  |cff8a8a8a(ride it once to set its clock)|r"
+        else
+          local P = ship.P
+          local arr = NextAfter(an.t + st[5], P, now)
+          local dep = NextAfter(an.t + st[6], P, now)
+          local s = dest .. ":"
+          if dep < arr then
+            s = s .. "  |cff40ff40at the dock now|r"
+          else
+            s = s .. "  arrives in |cffffd100" .. Clock(arr - now) .. "|r"
+          end
+          lines[#lines + 1] = s .. "   leaves in |cffffd100" .. Clock(dep - now) .. "|r"
+        end
+      end
+    end
+  end
+  return any
+end
+
 local function Update()
   local db = ns.db
   if not db then return end
@@ -359,8 +509,15 @@ local function Update()
   local cont, x, y = WorldPos()
   local now = Now()
   if cont then
+    KnownLines(cont, x, y, now, lines)
     for _, d in ipairs(Docks()) do
-      if (d.dest or SourceFor(d)) and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 100) then
+      local isKnown = false
+      for _, ship in ipairs(SHIPS) do
+        for _, st in ipairs(ship.stops) do
+          if StopDist(st, d.cont, d.x, d.y) <= KNOWN_MATCH then isKnown = true end
+        end
+      end
+      if not isKnown and (d.dest or SourceFor(d)) and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 100) then
         lines[#lines + 1] = Line(d, now)
       end
     end
@@ -381,6 +538,13 @@ function ns.DebugBoats()
     dbg.speed or 0, dbg.own or 0, tostring(dbg.self)))
   P(ride and ("Maybe on a boat from " .. (ride.name or "?") .. " for " .. Clock(Now() - ride.start)) or "Not on a boat right now.")
   if dbg.rejected then P("Last ride ignored (too short, too close or uneven speed): " .. dbg.rejected) end
+  for _, ship in ipairs(SHIPS) do
+    local an = Anchors()[ship.name]
+    if an then
+      P(("  %s: every %s, clock set by a %s %s ago"):format(ship.name, Clock(ship.P),
+        an.src == "ride" and "ride" or "departure seen", Clock(Now() - (an.at or Now()))))
+    end
+  end
   local docks = Docks()
   if #docks == 0 then P("No docks learned yet: ride a boat once.") end
   local cont, x, y = WorldPos()
@@ -394,6 +558,7 @@ end
 
 function ns.ResetBoatTimes()
   ns.db.boatDocks = {}
+  ns.db.boatAnchors = {}
   ride, lastArrival = nil, nil
   Update()
   ns.Print("Boat times forgotten.")
