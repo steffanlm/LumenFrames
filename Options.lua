@@ -496,28 +496,6 @@ local SECTIONS = {
         tip = "Moves your health bar out of the player frame into its own box. Use Unlock frames to drag it." },
       { "slider", "detachedWidth", "Detached bar width", "player", min = 60, max = 600, step = 1 },
       { "slider", "detachedHeight", "Detached bar height", "player", min = 6, max = 80, step = 1 },
-      { "check", "playerCombatIcon", "Show in-combat icon (upper left corner)", "combaticon" },
-      { "slider", "playerCombatIconSize", "In-combat icon size", "combaticon", min = 10, max = 40, step = 1 },
-      { "slider", "playerCombatIconX", "In-combat icon: nudge left / right", "combaticon", min = -60, max = 60, step = 1 },
-      { "slider", "playerCombatIconY", "In-combat icon: nudge down / up", "combaticon", min = -40, max = 40, step = 1 },
-      { "check", "playerCombatIconPulse", "In-combat icon pulses", "combaticon" },
-      { "check", "playerRestIcon", "Show resting Zzz (inn or city)", "combaticon",
-        tip = "Unlock frames, then drag the Zzz anywhere on or around the player frame." },
-      { "slider", "playerRestIconSize", "Resting Zzz size", "combaticon", min = 8, max = 64, step = 1 },
-      { "check", "playerRestIconPulse", "Resting Zzz pulses", "combaticon" },
-      { "button", nil, "Put the Zzz back in the corner", fn = function()
-        ns.db.playerRestIconX, ns.db.playerRestIconY = nil, nil
-        if ns.UpdateRestIcon then ns.UpdateRestIcon() end
-      end },
-      { "check", "playerPvP", "Show PvP flag", "refresh" },
-      { "choice", "pvpPos", "PvP flag position (player and party)", "refresh",
-        options = { { "portrait", "On the portrait (timer under it)" }, { "left", "Left of the portrait (timer left of it)" } },
-        tip = "Without a portrait, the flag sits in the frame's top left corner." },
-      { "check", "playerPvPTimer", "Show PvP timer (time until the flag drops)", "refresh" },
-      { "slider", "pvpIconSize", "PvP icon size (player and party)", "refresh", min = 12, max = 48, step = 1 },
-      { "slider", "pvpTimerSize", "PvP timer text size", "refresh", min = 6, max = 20, step = 1 },
-      { "slider", "pvpX", "PvP icon: nudge left / right", "refresh", min = -100, max = 100, step = 1 },
-      { "slider", "pvpY", "PvP icon: nudge down / up", "refresh", min = -60, max = 60, step = 1 },
     } },
     { "Name and roles", NameTab("player_", "player",
       { "check", "playerClassIcon", "Small class icon by the name", "style",
@@ -573,6 +551,33 @@ local SECTIONS = {
         tip = "Back to the default spot for the position chosen above (clears nudges and the dragged spot)." },
       { "check", "playerAllBuffs", "Show all my buffs, not only ones I cast", "refresh" },
     } },
+    { "Icons", {
+      H("In-combat icon"),
+      { "check", "playerCombatIcon", "Show in-combat icon (upper left corner)", "combaticon" },
+      { "slider", "playerCombatIconSize", "In-combat icon size", "combaticon", min = 10, max = 40, step = 1 },
+      { "slider", "playerCombatIconX", "In-combat icon: nudge left / right", "combaticon", min = -60, max = 60, step = 1 },
+      { "slider", "playerCombatIconY", "In-combat icon: nudge down / up", "combaticon", min = -40, max = 40, step = 1 },
+      { "check", "playerCombatIconPulse", "In-combat icon pulses", "combaticon" },
+      H("Resting Zzz"),
+      { "check", "playerRestIcon", "Show resting Zzz (inn or city)", "combaticon",
+        tip = "Unlock frames, then drag the Zzz anywhere on or around the player frame." },
+      { "slider", "playerRestIconSize", "Resting Zzz size", "combaticon", min = 8, max = 64, step = 1 },
+      { "check", "playerRestIconPulse", "Resting Zzz pulses", "combaticon" },
+      { "button", nil, "Put the Zzz back in the corner", fn = function()
+        ns.db.playerRestIconX, ns.db.playerRestIconY = nil, nil
+        if ns.UpdateRestIcon then ns.UpdateRestIcon() end
+      end },
+      H("PvP flag"),
+      { "check", "playerPvP", "Show PvP flag", "refresh" },
+      { "choice", "pvpPos", "PvP flag position (player and party)", "refresh",
+        options = { { "portrait", "On the portrait (timer under it)" }, { "left", "Left of the portrait (timer left of it)" } },
+        tip = "Without a portrait, the flag sits in the frame's top left corner." },
+      { "check", "playerPvPTimer", "Show PvP timer (time until the flag drops)", "refresh" },
+      { "slider", "pvpIconSize", "PvP icon size (player and party)", "refresh", min = 12, max = 48, step = 1 },
+      { "slider", "pvpTimerSize", "PvP timer text size", "refresh", min = 6, max = 20, step = 1 },
+      { "slider", "pvpX", "PvP icon: nudge left / right", "refresh", min = -100, max = 100, step = 1 },
+      { "slider", "pvpY", "PvP icon: nudge down / up", "refresh", min = -60, max = 60, step = 1 },
+    } },
   } },
   { "Target", scope = TARGET, subs = {
     { "Frame", {
@@ -584,43 +589,11 @@ local SECTIONS = {
       { "choice", "targetPortrait", "Round portrait (right side)", "target", options = PORTRAITS },
       { "choice", "targetBorder", "Classic border", "targetborder", options = BORDER_STYLES,
         tip = "Around the frame and portrait, like the player frame. With the elite/rare border style, that border replaces it on elites and rares; the dragon sits on top of it." },
-      { "choice", "targetReactionStyle", "Show friendly / hostile as", "targetborder", options = REACT_STYLES,
-        get = ReactGet("targetReactionStyle", "targetReactionBorder"),
-        tip = "Green friendly, yellow neutral, orange unfriendly, red hostile. Colors below are shared with the target of target." },
-      { "slider", "reactionBandAlpha", "Band strength", "targetborder", min = 0.2, max = 1, step = 0.05, fmt = PCT },
       { "check", "targetTapIndicator", "Show when the mob is tagged by someone else (grey bar)", "refresh",
         tip = "Tagged by a player outside your group: you get no loot or XP from it. Also used on the target of target." },
       { "check", "targetTapPortrait", "Tagged: grey portrait too", "refresh" },
       { "check", "targetTapText", "Tagged: show \"Tagged by others\" above the frame", "refresh" },
-      { "slider", "reactionBorderSize", "Reaction border thickness (border style)", "targetborder", min = 1, max = 8, step = 1 },
-      { "slider", "reactionBorderAlpha", "Reaction border opacity", "targetborder", min = 0.2, max = 1, step = 0.05, fmt = PCT },
-      { "color", "reactColor_friendly", "Reaction: friendly", "targetborder" },
-      { "color", "reactColor_neutral", "Reaction: neutral", "targetborder" },
-      { "color", "reactColor_unfriendly", "Reaction: unfriendly", "targetborder" },
-      { "color", "reactColor_hostile", "Reaction: hostile", "targetborder" },
       { "check", "targetNameClassColor", "Color player names by class", "refresh" },
-      { "check", "targetClassIcon", "Class icon on player targets", "refresh" },
-      { "choice", "targetClassIconPos", "Class icon position", "refresh",
-        options = { { "portrait", "Corner of the portrait" }, { "left", "Left of the frame" },
-          { "topleft", "Above the frame (left)" }, { "inside", "Inside the bar (left)" } } },
-      { "slider", "targetClassIconSize", "Class icon size", "refresh", min = 10, max = 40, step = 1 },
-      { "slider", "targetClassIconX", "Class icon: nudge left / right", "refresh", min = -100, max = 100, step = 1 },
-      { "slider", "targetClassIconY", "Class icon: nudge down / up", "refresh", min = -100, max = 100, step = 1 },
-      { "check", "targetEliteBorder", "Mark elites (gold) and rares (silver)", "target" },
-      { "choice", "targetEliteStyle", "Elite and rare look", "refresh",
-        options = { { "dragon", "WoW dragon around the portrait" }, { "border", "Classic border around the frame" } },
-        tip = "The dragon needs the round portrait; without it the border is used." },
-      { "slider", "targetEliteArtScale", "Dragon size", "refresh", min = 0.6, max = 1.6, step = 0.05, fmt = PCT },
-      { "slider", "targetEliteArtX", "Dragon: nudge left / right", "refresh", min = -40, max = 40, step = 1 },
-      { "slider", "targetEliteArtY", "Dragon: nudge down / up", "refresh", min = -40, max = 40, step = 1 },
-      { "check", "targetCastbar", "Cast bar under the target", "castbar",
-        tip = "Turn on Unlock frames (General) to see a sample bar while you place it." },
-      { "slider", "targetCastHeight", "Cast bar height", "castbar", min = 8, max = 30, step = 1 },
-      { "slider", "targetCastWidth", "Cast bar width (0 = same as frame)", "castbar", min = 0, max = 500, step = 1 },
-      { "slider", "targetCastX", "Cast bar: nudge left / right", "castbar", min = -200, max = 200, step = 1 },
-      { "slider", "targetCastY", "Cast bar: nudge down / up", "castbar", min = -150, max = 150, step = 1 },
-      { "button", nil, "Reset cast bar", fn = function() ns.ResetTargetCastbar() end,
-        tip = "Back under the target frame at the default size." },
     } },
     { "Name and roles", NameTab("target_", "target") },
     { "Health", HealthTab("target_", OUTSIDE2, {
@@ -654,6 +627,46 @@ local SECTIONS = {
       { "slider", "targetMaxBuffs", "Max buffs", "targetstyle", min = 0, max = 16, step = 1 },
       { "button", nil, "Reset buff position", fn = function() ns.ResetTargetAuras("target", "Buff") end,
         tip = "Back to the default spot for the position chosen above (clears nudges and the dragged spot)." },
+    } },
+    { "Class icon", {
+      { "check", "targetClassIcon", "Class icon on player targets", "refresh" },
+      { "choice", "targetClassIconPos", "Class icon position", "refresh",
+        options = { { "portrait", "Corner of the portrait" }, { "left", "Left of the frame" },
+          { "topleft", "Above the frame (left)" }, { "inside", "Inside the bar (left)" } } },
+      { "slider", "targetClassIconSize", "Class icon size", "refresh", min = 10, max = 40, step = 1 },
+      { "slider", "targetClassIconX", "Class icon: nudge left / right", "refresh", min = -100, max = 100, step = 1 },
+      { "slider", "targetClassIconY", "Class icon: nudge down / up", "refresh", min = -100, max = 100, step = 1 },
+    } },
+    { "Reaction and elite", {
+      H("Friendly or hostile"),
+      { "choice", "targetReactionStyle", "Show friendly / hostile as", "targetborder", options = REACT_STYLES,
+        get = ReactGet("targetReactionStyle", "targetReactionBorder"),
+        tip = "Green friendly, yellow neutral, orange unfriendly, red hostile. Colors below are shared with the target of target." },
+      { "slider", "reactionBandAlpha", "Band strength", "targetborder", min = 0.2, max = 1, step = 0.05, fmt = PCT },
+      { "slider", "reactionBorderSize", "Reaction border thickness (border style)", "targetborder", min = 1, max = 8, step = 1 },
+      { "slider", "reactionBorderAlpha", "Reaction border opacity", "targetborder", min = 0.2, max = 1, step = 0.05, fmt = PCT },
+      { "color", "reactColor_friendly", "Reaction: friendly", "targetborder" },
+      { "color", "reactColor_neutral", "Reaction: neutral", "targetborder" },
+      { "color", "reactColor_unfriendly", "Reaction: unfriendly", "targetborder" },
+      { "color", "reactColor_hostile", "Reaction: hostile", "targetborder" },
+      H("Elite and rare"),
+      { "check", "targetEliteBorder", "Mark elites (gold) and rares (silver)", "target" },
+      { "choice", "targetEliteStyle", "Elite and rare look", "refresh",
+        options = { { "dragon", "WoW dragon around the portrait" }, { "border", "Classic border around the frame" } },
+        tip = "The dragon needs the round portrait; without it the border is used." },
+      { "slider", "targetEliteArtScale", "Dragon size", "refresh", min = 0.6, max = 1.6, step = 0.05, fmt = PCT },
+      { "slider", "targetEliteArtX", "Dragon: nudge left / right", "refresh", min = -40, max = 40, step = 1 },
+      { "slider", "targetEliteArtY", "Dragon: nudge down / up", "refresh", min = -40, max = 40, step = 1 },
+    } },
+    { "Cast bar", {
+      { "check", "targetCastbar", "Cast bar under the target", "castbar",
+        tip = "Turn on Unlock frames (General) to see a sample bar while you place it." },
+      { "slider", "targetCastHeight", "Cast bar height", "castbar", min = 8, max = 30, step = 1 },
+      { "slider", "targetCastWidth", "Cast bar width (0 = same as frame)", "castbar", min = 0, max = 500, step = 1 },
+      { "slider", "targetCastX", "Cast bar: nudge left / right", "castbar", min = -200, max = 200, step = 1 },
+      { "slider", "targetCastY", "Cast bar: nudge down / up", "castbar", min = -150, max = 150, step = 1 },
+      { "button", nil, "Reset cast bar", fn = function() ns.ResetTargetCastbar() end,
+        tip = "Back under the target frame at the default size." },
     } },
   } },
   { "Target of target", scope = TOT, subs = {
@@ -730,7 +743,8 @@ local SECTIONS = {
       if ns.RefreshOptions then ns.RefreshOptions() end
     end, tip = "Text colors are on each frame's Health and Mana tabs." },
   } },
-  { "Combat feedback", {
+  { "Combat feedback", ownSubs = true, subs = {
+    { "Numbers", {
     H("Damage and healing numbers"),
     { "check", "combatText_party", "Party frames", "refresh" },
     { "check", "combatText_player", "Player frame", "refresh" },
@@ -748,6 +762,8 @@ local SECTIONS = {
     { "slider", "combatTextDuration", "How long numbers stay (seconds)", "refresh", min = 0.5, max = 3, step = 0.1,
       fmt = function(v) return ("%.1f s"):format(v) end },
     { "slider", "combatTextRise", "How far numbers float up", "refresh", min = 0, max = 40, step = 1 },
+    } },
+    { "Dodge and parry", {
     H("Dodge, parry, miss, block..."),
     { "check", "combatTextAvoid", "Show dodge, parry, miss, block, resist, immune", "refresh",
       tip = "Their own small text with its own spot, apart from the damage and heal numbers." },
@@ -757,6 +773,8 @@ local SECTIONS = {
     { "slider", "avoidTextSize", "Text size", "refresh", min = 6, max = 24, step = 1 },
     { "slider", "avoidTextRise", "How far it floats up", "refresh", min = 0, max = 30, step = 1 },
     { "color", "colorAvoidText", "Color", "refresh" },
+    } },
+    { "Health line", {
     H("Health line (marks where the health ends)"),
     { "check", "healthMarker_target", "Target frame", "style" },
     { "check", "healthMarker_tot", "Target of target", "style" },
@@ -764,6 +782,8 @@ local SECTIONS = {
     { "check", "healthMarker_party", "Party frames", "style" },
     { "slider", "healthMarkerWidth", "Line width", "style", min = 1, max = 5, step = 1 },
     { "color", "colorHealthMarker", "Line color", "style" },
+    } },
+    { "Incoming heals", {
     H("Friendly frames"),
     { "check", "healPrediction", "Show incoming heals", "refresh",
       tip = "A light green bar after the health: heals being cast on this player." },
@@ -778,6 +798,8 @@ local SECTIONS = {
     { "check", "critPredByChance", "Crit band brighter with higher crit chance", "style" },
     { "slider", "critPredAlpha", "Crit band strength", "style", min = 0.2, max = 1, step = 0.05, fmt = PCT },
     { "color", "colorCritPred", "Crit band color", "style" },
+    } },
+    { "HoTs and DoTs", {
     { "check", "hotPrediction", "Show healing HoTs will still do", "refresh",
       tip = "Up to 5 segments after the incoming heals, one per HoT (yours and other healers'), each fainter than the last. Estimated from the spell tooltips." },
     { "choice", "hotPredPlace", "Where HoT segments go", "refresh", options = {
@@ -809,6 +831,7 @@ local SECTIONS = {
     { "check", "dotPrediction", "Show damage my DoTs will still do", "refresh",
       tip = "A dark part at the end of the health bar. Estimated from your spell tooltips, for DoTs Lumen tracks (Target > Buffs and debuffs)." },
     { "color", "colorDotPred", "DoT damage color", "style" },
+    } },
   } },
   { "Level and class circles", {
     H(BOTH),
@@ -974,8 +997,8 @@ local SECTIONS = {
       options = { { "cursor", "Follow the mouse" }, { "default", "Blizzard's tooltip spot" } } },
     { "bindings" },
   } },
-  { "Aggro and alerts", {
-    H(BOTH),
+  { "Aggro and alerts", scope = BOTH, ownSubs = true, subs = {
+    { "Aggro", {
     { "check", "aggroBorder", "Red border on aggro: in a group", "refresh" },
     { "check", "aggroSolo", "Red border on aggro: when solo", "refresh" },
     { "check", "aggroOnTanks", "Show aggro on tanks too", "refresh" },
@@ -984,6 +1007,8 @@ local SECTIONS = {
     { "check", "aggroAlertSound", "Play a sound", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
     { "check", "aggroAlertText", "Show \"You have aggro!\" on screen", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
     { "check", "aggroAlertGlow", "Pulse an orange glow around my own frames", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
+    } },
+    { "Dispel alert", {
     { "check", "dispelAlert", "Dispel alert: sound and flash when someone gets a debuff I can remove", "refresh",
       tip = "Once per debuff. Uses the same check as the dispel border, so it only works where the game lets addons see the debuff (it may hide them in combat)." },
     { "choice", "dispelAlertSound", "Dispel alert sound", "refresh",
@@ -991,11 +1016,14 @@ local SECTIONS = {
       options = { { "ping", "Map ping" }, { "whisper", "Whisper ding" }, { "warning", "Raid warning" }, { "ready", "Ready check" }, { "none", "No sound" } } },
     { "check", "dispelAlertFlash", "Flash the player's frame", "refresh", enabledIf = function() return ns.db.dispelAlert ~= false end },
     { "check", "dispelAlertGroupOnly", "Only in a group", "refresh", enabledIf = function() return ns.db.dispelAlert ~= false end },
+    } },
+    { "Other", {
     { "check", "ghostMarker", "Dead players: show \"Released\" or \"Soulstone\" instead of just \"Dead\"", "refresh" },
     { "check", "drownAlert", "Drowning alert (blue pulsing border)", "drown",
       tip = "Your frame: from your breath bar. Party members: the game hides their breath and combat log from addons on this client, so only your own frame can show it." },
-    H(PLAYER),
+    H("Your own frame"),
     { "check", "drownEarly", "Warn me when my breath is low", "drown" },
+    } },
   } },
 }
 
@@ -2168,8 +2196,8 @@ local function BuildWindow()
     head:SetText(section[1])
     page.rows = {}
     -- Rows live in a scrolling area so long tabs never run off the window.
-    local function BuildList(entries, top)
-      local scroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+    local function BuildScroll(parent, entries, top)
+      local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
       scroll:SetPoint("TOPLEFT", 0, top)
       scroll:SetPoint("BOTTOMRIGHT", -26, 22)
       local child = CreateFrame("Frame", nil, scroll)
@@ -2189,11 +2217,77 @@ local function BuildWindow()
         row:SetPoint("TOPLEFT", 0, y)
         -- For the search: where this setting lives.
         e.lumenRow, e.lumenY, e.lumenScroll, e.lumenPage = row, -y, scroll, i
+        e.lumenGroup = nil
         y = y - row:GetHeight() - 6
         if row.Refresh then rows[#rows + 1] = row end
       end
       child:SetHeight(-y + 10)
       return scroll, rows
+    end
+    -- A long list with several headers gets a row of tabs at the top, one
+    -- per header, instead of one long scroll.
+    local TAB_MIN_ROWS = 9
+    local function BuildList(entries, top)
+      local groups, cur = {}, nil
+      local count = 0
+      for _, e in ipairs(entries) do
+        if e[1] == "header" then
+          cur = { name = e[3], list = {} }
+          groups[#groups + 1] = cur
+        else
+          if not cur then cur = { name = "Main", list = {} } groups[#groups + 1] = cur end
+          cur.list[#cur.list + 1] = e
+          count = count + 1
+        end
+      end
+      -- Headers with nothing under them don't make a tab.
+      for g = #groups, 1, -1 do if #groups[g].list == 0 then table.remove(groups, g) end end
+      if #groups < 2 or count < TAB_MIN_ROWS then return BuildScroll(page, entries, top) end
+
+      local holder = CreateFrame("Frame", nil, page)
+      holder:SetPoint("TOPLEFT", 0, top)
+      holder:SetPoint("BOTTOMRIGHT", 0, 0)
+      local btns, scrolls, allRows = {}, {}, {}
+      local function Pick(g)
+        for n, sc in ipairs(scrolls) do
+          sc:SetShown(n == g)
+          btns[n]:SetBackdropColor(n == g and 0.16 or 0.08, n == g and 0.22 or 0.08, n == g and 0.28 or 0.1, 1)
+          btns[n].text:SetTextColor(n == g and 1 or 0.8, n == g and 0.82 or 0.8, n == g and 0 or 0.8)
+        end
+        holder.group = g
+      end
+      -- Tabs flow left to right and wrap to a new line when full.
+      local x, ty, W = 0, 0, 430
+      for g, grp in ipairs(groups) do
+        local label = (grp.name or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        label = label:gsub("%s*%(.*$", ""):gsub(":%s*$", "")
+        if label == "" then label = "Main" end
+        local b = SmallButton(holder, 40, 20)
+        b.text:SetText(label)
+        local w = math.max(50, math.floor((b.text:GetStringWidth() or 40) + 18))
+        b:SetWidth(w)
+        if x > 0 and x + w > W then x, ty = 0, ty - 24 end
+        b:SetPoint("TOPLEFT", x, ty)
+        x = x + w + 4
+        b:SetScript("OnClick", function() Pick(g) end)
+        btns[g] = b
+      end
+      local listTop = ty - 28
+      for g, grp in ipairs(groups) do
+        local entriesG = grp.list
+        -- Keep the full header text inside the tab when it says more than the tab name.
+        local label = btns[g].text:GetText()
+        if grp.name and grp.name ~= label and grp.name ~= "Main" then
+          entriesG = { { "header", nil, grp.name } }
+          for _, e in ipairs(grp.list) do entriesG[#entriesG + 1] = e end
+        end
+        local sc, rows = BuildScroll(holder, entriesG, listTop)
+        scrolls[g] = sc
+        for _, r in ipairs(rows) do allRows[#allRows + 1] = r end
+        for _, e in ipairs(grp.list) do e.lumenGroup = function() Pick(g) end end
+      end
+      Pick(1)
+      return holder, allRows
     end
     if section.subs then
       -- Same tabs on every frame page: Frame, Health, Mana, Buffs and debuffs.
@@ -2291,6 +2385,7 @@ local function BuildWindow()
   local function JumpTo(e)
     Show(e.lumenPage)
     if e.lumenSub and pages[e.lumenPage].ShowSub then pages[e.lumenPage].ShowSub(e.lumenSub) end
+    if e.lumenGroup then e.lumenGroup() end
     C_Timer.After(0, function()
       local sc = e.lumenScroll
       if sc.UpdateScrollChildRect then sc:UpdateScrollChildRect() end
