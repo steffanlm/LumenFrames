@@ -1255,3 +1255,64 @@ aggroEv:RegisterUnitEvent("UNIT_THREAT_SITUATION_UPDATE", "player")
 aggroEv:RegisterEvent("PLAYER_REGEN_ENABLED")
 aggroEv:RegisterEvent("GROUP_ROSTER_UPDATE")
 aggroEv:SetScript("OnEvent", function() ns.SafeCall("aggro alert", CheckAggro) end)
+
+
+---------------------------------------------------------------------------
+-- Dispel alert: a sound and a flash on the frame when a group member gets a
+-- debuff you can remove. Each debuff alerts once (by its aura id when the
+-- game shows it), and at most one sound every 2 seconds.
+---------------------------------------------------------------------------
+local DISPEL_SOUNDS = { ping = 3175, warning = 8959, whisper = 3081, ready = 8960 }
+local dispelSeen = setmetatable({}, { __mode = "k" }) -- btn -> { had = bool, ids = {} }
+local lastDispelSound = 0
+
+local function DispelFlash(btn)
+  if not btn.content or not btn.health then return end
+  local fl = btn.dispelFlash
+  if not fl then
+    fl = btn.health:CreateTexture(nil, "OVERLAY", nil, 7)
+    fl:SetAllPoints(btn.health)
+    fl:SetColorTexture(1, 1, 1, 1)
+    fl:SetAlpha(0)
+    local ag = fl:CreateAnimationGroup()
+    local a1 = ag:CreateAnimation("Alpha")
+    a1:SetFromAlpha(0) a1:SetToAlpha(0.8) a1:SetDuration(0.12) a1:SetOrder(1)
+    local a2 = ag:CreateAnimation("Alpha")
+    a2:SetFromAlpha(0.8) a2:SetToAlpha(0) a2:SetDuration(0.35) a2:SetOrder(2)
+    ag:SetLooping("NONE")
+    ag:SetScript("OnFinished", function() fl:SetAlpha(0) end)
+    fl.anim = ag
+    btn.dispelFlash = fl
+  end
+  -- Twice, so it catches the eye.
+  fl.anim:Stop()
+  fl.anim:Play()
+  C_Timer.After(0.5, function() if fl.anim then fl.anim:Play() end end)
+end
+
+function ns.DispelAlert(btn, unit, aura)
+  local db = ns.db
+  if not db or db.dispelAlert == false then return end
+  if btn.kind == "target" or btn.kind == "tot" or btn.isPet then return end
+  if db.locked == false then return end -- test mode shows fake debuffs
+  local st = dispelSeen[btn]
+  if not st then st = { had = false, ids = {} } dispelSeen[btn] = st end
+  if not aura then st.had = false wipe(st.ids) return end
+  local id = Readable(aura.auraInstanceID)
+  local new
+  if id then
+    new = not st.ids[id]
+    st.ids[id] = true
+  else
+    new = not st.had
+  end
+  st.had = true
+  if not new then return end
+  if db.dispelAlertGroupOnly ~= false and not IsInGroup() then return end
+  if db.dispelAlertFlash ~= false then DispelFlash(btn) end
+  local snd = DISPEL_SOUNDS[db.dispelAlertSound or "ping"]
+  if snd and GetTime() - lastDispelSound > 2 then
+    lastDispelSound = GetTime()
+    pcall(PlaySound, snd, "Master")
+  end
+end

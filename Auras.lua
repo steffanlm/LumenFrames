@@ -552,6 +552,7 @@ function ns.UpdateAuras(btn)
   else
     DispelOff(btn)
   end
+  if ns.DispelAlert then ns.SafeCall("dispel alert", ns.DispelAlert, btn, unit, firstDispellable) end
 
   ns.SafeCall("prayer of mending", UpdatePom, btn, unit)
 
