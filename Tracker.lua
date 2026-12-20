@@ -396,7 +396,72 @@ local function OnCast(unit, _, spellID)
   local dur = DurationFor(id)
   if not dur or dur <= 0 then return end -- direct damage, not a debuff
   if T.source == "none" then T.source = "your casts" end
-  Put(TargetKey(), id, dur)
+  local key = TargetKey()
+  local prev = T.byGUID[key] and T.byGUID[key][id]
+  Put(key, id, dur)
+  T.lastHarm = { key = key, id = id, t = Now(), prev = prev,
+    name = C_Spell and C_Spell.GetSpellName and Readable(C_Spell.GetSpellName(id)) }
+  -- Where the game still lets us read the target's debuffs, check that it
+  -- really landed.
+  C_Timer.After(0.6, function() T.VerifyLanded(key, id) end)
+end
+
+---------------------------------------------------------------------------
+-- Missed, resisted, immune: the cast still "succeeds", so take it back.
+---------------------------------------------------------------------------
+T.misses = { combat = 0, chat = 0, aura = 0 }
+local function TakeBack(how)
+  local h = T.lastHarm
+  if not h or Now() - h.t > 2.5 then return false end
+  local list = T.byGUID[h.key]
+  if list then
+    list[h.id] = h.prev -- a refresh that missed: the old one is still ticking
+    Changed()
+  end
+  T.misses[how] = (T.misses[how] or 0) + 1
+  T.lastHarm = nil
+  return true
+end
+
+function T.VerifyLanded(key, id)
+  local h = T.lastHarm
+  if not h or h.key ~= key or h.id ~= id then return end
+  if not UnitExists("target") or TargetKey() ~= key then return end
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+  -- In combat an empty answer may just mean "hidden": only trust it outside.
+  if InCombatLockdown() then return end
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, "HARMFUL|PLAYER")
+    if not ok then return end -- refused: can't tell
+    if not a then break end
+    local aid = Readable(a.spellId)
+    if aid == nil then return end -- hidden: can't tell
+    if aid == id then return end   -- it's there
+  end
+  TakeBack("aura")
+end
+
+-- The target's combat text: "Resist", "Immune", "Miss"... right after your
+-- cast. Physical misses (melee from the group) don't count.
+local MISS = { RESIST = true, IMMUNE = true, MISS = true, EVADE = true, REFLECT = true, DEFLECT = true }
+local function OnUnitCombat(unit, action, _, _, school)
+  if unit ~= "target" then return end
+  action, school = Readable(action), Readable(school)
+  if not action or not MISS[action] then return end
+  if school == 1 then return end
+  TakeBack("combat")
+end
+
+-- Older clients also write it to chat: "Your Shadow Word: Pain was resisted by X."
+local function OnChat(msg)
+  msg = Readable(msg)
+  local h = T.lastHarm
+  if type(msg) ~= "string" or not h or not h.name then return end
+  if not msg:find(h.name, 1, true) then return end
+  if msg:find("resist") or msg:find("immune") or msg:find("miss") or msg:find("evade")
+    or msg:find("reflect") or msg:find("fail") then
+    TakeBack("chat")
+  end
 end
 
 f:SetScript("OnEvent", function(_, event, ...)
@@ -404,6 +469,10 @@ f:SetScript("OnEvent", function(_, event, ...)
     OnCLEU()
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     OnCast(...)
+  elseif event == "UNIT_COMBAT" then
+    OnUnitCombat(...)
+  elseif event == "CHAT_MSG_SPELL_SELF_DAMAGE" or event == "CHAT_MSG_COMBAT_SELF_MISSES" then
+    OnChat(...)
   elseif event == "PLAYER_TARGET_CHANGED" then
     if not GUIDOf("target") then targetToken = targetToken + 1 end
     if not InCombatLockdown() and UnitExists("target") then T.Learn("target") end
@@ -428,6 +497,9 @@ pcall(f.RegisterUnitEvent, f, "UNIT_SPELLCAST_SUCCEEDED", "player")
 f:RegisterEvent("PLAYER_TARGET_CHANGED")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 pcall(f.RegisterUnitEvent, f, "UNIT_AURA", "target")
+pcall(f.RegisterUnitEvent, f, "UNIT_COMBAT", "target")
+pcall(f.RegisterEvent, f, "CHAT_MSG_SPELL_SELF_DAMAGE")
+pcall(f.RegisterEvent, f, "CHAT_MSG_COMBAT_SELF_MISSES")
 
 -- /lumen dots: what the tracker can see.
 function T.Debug()
@@ -437,6 +509,8 @@ function T.Debug()
   local n = 0
   for id, d in pairs(Learned()) do n = n + 1 end
   P(("  learned durations: %d spells"):format(n))
+  P(("  misses taken back: %d from combat text, %d from chat, %d from an aura check"):format(
+    T.misses.combat or 0, T.misses.chat or 0, T.misses.aura or 0))
   P(("  your HoTs: %d heal casts tracked, %d stored."):format(T.hotStats.casts, T.hotStats.tracked))
   local list = UnitExists("target") and T.Get("target")
   if list then
