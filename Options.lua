@@ -503,7 +503,7 @@ local SECTIONS = {
       { "check", "playerCombatIconPulse", "In-combat icon pulses", "combaticon" },
       { "check", "playerRestIcon", "Show resting Zzz (inn or city)", "combaticon",
         tip = "Unlock frames, then drag the Zzz anywhere on or around the player frame." },
-      { "slider", "playerRestIconSize", "Resting Zzz size", "combaticon", min = 10, max = 48, step = 1 },
+      { "slider", "playerRestIconSize", "Resting Zzz size", "combaticon", min = 8, max = 64, step = 1 },
       { "check", "playerRestIconPulse", "Resting Zzz pulses", "combaticon" },
       { "button", nil, "Put the Zzz back in the corner", fn = function()
         ns.db.playerRestIconX, ns.db.playerRestIconY = nil, nil
