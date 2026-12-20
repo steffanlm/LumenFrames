@@ -2155,6 +2155,8 @@ local function BuildWindow()
 
   local pages, tabs = {}, {}
   local lastSub = 1 -- frame pages open on the same sub-tab (Health stays Health)
+  local lastSubName  -- ...matched by name first, so Player > Icons and Target's tabs line up
+  local lastGroupName -- and on the same tab row choice inside it (Buffs stays Buffs)
   -- Sidebar: the open section's sub-tabs (Frame, Name and roles, Health...)
   -- fold out right below its button.
   local function Relayout(active)
@@ -2181,7 +2183,7 @@ local function BuildWindow()
   local results -- search results page (made below)
   local function Show(i)
     if results then results:Hide() end
-    if pages[i].ShowSub then pages[i].ShowSub(pages[i].ownSubs and (pages[i].sub or 1) or lastSub) end
+    if pages[i].ShowSub then pages[i].ShowSub(pages[i].ownSubs and (pages[i].sub or 1) or lastSub, true) end
     for j, p in ipairs(pages) do
       p:SetShown(i == j)
       tabs[j]:SetBackdropColor(i == j and 0.16 or 0.08, i == j and 0.22 or 0.08, i == j and 0.28 or 0.1, 1)
@@ -2259,7 +2261,8 @@ local function BuildWindow()
       holder:SetPoint("TOPLEFT", 0, top)
       holder:SetPoint("BOTTOMRIGHT", 0, 0)
       local btns, scrolls, allRows = {}, {}, {}
-      local function Pick(g)
+      local function Pick(g, byUser)
+        if byUser and not section.ownSubs then lastGroupName = btns[g].text:GetText() end
         for n, sc in ipairs(scrolls) do
           sc:SetShown(n == g)
           btns[n]:SetBackdropColor(n == g and 0.16 or 0.08, n == g and 0.22 or 0.08, n == g and 0.28 or 0.1, 1)
@@ -2280,7 +2283,7 @@ local function BuildWindow()
         if x > 0 and x + w > W then x, ty = 0, ty - 24 end
         b:SetPoint("TOPLEFT", x, ty)
         x = x + w + 4
-        b:SetScript("OnClick", function() Pick(g) end)
+        b:SetScript("OnClick", function() Pick(g, true) end)
         btns[g] = b
       end
       local listTop = ty - 28
@@ -2298,16 +2301,29 @@ local function BuildWindow()
         for _, e in ipairs(grp.list) do e.lumenGroup = function() Pick(g) end end
       end
       Pick(1)
+      -- Frame pages: open on the tab you used last (Buffs on Player -> Buffs on Target).
+      holder.Sync = function()
+        if section.ownSubs or not lastGroupName then return end
+        for g, b in ipairs(btns) do
+          if b.text:GetText() == lastGroupName then Pick(g) return end
+        end
+      end
       return holder, allRows
     end
     if section.subs then
       -- Same tabs on every frame page: Frame, Health, Mana, Buffs and debuffs.
       local subTabs, lists = {}, {}
       local x = 0
-      local function ShowSub(k)
+      local function ShowSub(k, byName)
+        if byName and not section.ownSubs and lastSubName then
+          for n, sub in ipairs(section.subs) do
+            if sub[1] == lastSubName then k = n break end
+          end
+        end
         k = math.min(k, #lists)
         page.sub = k
-        if not section.ownSubs then lastSub = k end
+        if not section.ownSubs then lastSub = k lastSubName = section.subs[k][1] end
+        if lists[k].scroll.Sync then lists[k].scroll.Sync() end
         for n, l in ipairs(lists) do
           l.scroll:SetShown(n == k)
           subTabs[n]:SetBackdropColor(n == k and 0.16 or 0.08, n == k and 0.22 or 0.08, n == k and 0.28 or 0.1, 1)
