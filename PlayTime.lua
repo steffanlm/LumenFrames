@@ -377,6 +377,46 @@ function ns.ResetXPTextPosition()
 end
 if ns.ApplyLock then hooksecurefunc(ns, "ApplyLock", function() if ns.db then UpdateXP() end end) end
 
+-- Hovering the XP bar makes the game show its own text in the same spot.
+-- Two texts on top of each other can't be read, so one of them steps aside:
+-- the game's (default) or Lumen's (setting "xpTextHover").
+local function GameHoverTexts()
+  local list = {}
+  local function add(o) if o and o.SetAlpha then list[#list + 1] = o end end
+  add(_G.MainMenuBarExpText)
+  add(_G.MainMenuBarOverlayFrame and _G.MainMenuBarOverlayFrame.text)
+  local c = _G.MainStatusTrackingBarContainer
+  if c and c.bars then
+    for _, b in pairs(c.bars) do add(b.OverlayFrame) add(b.Text) end
+  end
+  local bar = XPBar()
+  if bar and bar ~= c then add(bar.OverlayFrame) add(bar.Text) add(bar.text) end
+  return list
+end
+local hoverAcc, lastGameAlpha = 0, nil
+xp:SetScript("OnUpdate", function(_, dt)
+  hoverAcc = hoverAcc + dt
+  if hoverAcc < 0.1 then return end
+  hoverAcc = 0
+  local db = ns.db
+  if not db then return end
+  local mode = db.xpTextHover or "mine"
+  local bar = XPBar()
+  local over = bar and MouseIsOver and bar.IsVisible and bar:IsVisible() and MouseIsOver(bar)
+  -- Lumen's text: hidden while hovering only when the game's text should win.
+  xpText:SetAlpha((over and mode == "game") and 0 or 1)
+  local ga = (mode == "mine") and 0 or 1
+  if ga ~= lastGameAlpha or over then
+    lastGameAlpha = ga
+    for _, o in ipairs(GameHoverTexts()) do pcall(o.SetAlpha, o, ga) end
+  end
+end)
+xp:HookScript("OnHide", function()
+  -- Lumen's XP text off: give the game its hover text back.
+  for _, o in ipairs(GameHoverTexts()) do pcall(o.SetAlpha, o, 1) end
+  lastGameAlpha = nil
+end)
+
 local xe = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_EXHAUSTION",
   "PLAYER_UPDATE_RESTING", "DISABLE_XP_GAIN", "ENABLE_XP_GAIN",
