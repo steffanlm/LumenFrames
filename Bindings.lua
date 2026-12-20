@@ -50,6 +50,7 @@ end
 
 -- Hover tooltip: which mouse buttons / keys cast what on this frame's unit.
 local hooked = setmetatable({}, { __mode = "k" })
+local PickRanks, ResetRanks -- defined further down (heal ranks)
 local function ShowBindingTooltip(btn)
   local db = ns.db
   if not db.bindingTooltip then return end
@@ -83,6 +84,18 @@ local function ShowBindingTooltip(btn)
       local ok, usable = pcall(C_Spell.IsSpellUsable, e[2])
       if ok and ns.Readable(usable) == false then r, g, b = 0.55, 0.55, 0.55 end
     end
+    if db.rankTooltip ~= false and ns.BestRank then
+      local best, need, list = ns.BestRank(e[2], unit)
+      if list and InCombatLockdown() then
+        label = label .. " |cff8a8a8a(in combat: top rank)|r"
+      elseif best and ns.db.autoRank ~= false then
+        label = label .. " |cff40ff40" .. (best.sub or "rank") .. " (~" .. math.floor(best.heal + 0.5) .. ")|r"
+      elseif best then
+        label = label .. " |cff8a8a8abest: " .. (best.sub or "rank") .. " (~" .. math.floor(best.heal + 0.5) .. ")|r"
+      elseif list then
+        label = label .. " |cff8a8a8a(health hidden: top rank)|r"
+      end
+    end
     GameTooltip:AddDoubleLine(ns.BindingLabel(e[1]), label, 0.6, 0.8, 1, r, g, b)
   end
   GameTooltip:Show()
@@ -92,10 +105,12 @@ local function HookTooltip(btn)
   hooked[btn] = true
   btn:HookScript("OnEnter", function(self)
     ns.hoverBtn = self -- the HoT tracker uses this to know who a click-cast went to
+    if PickRanks then ns.SafeCall("heal rank", PickRanks, self) end
     ns.SafeCall("binding tooltip", ShowBindingTooltip, self)
   end)
   btn:HookScript("OnLeave", function(self)
     if ns.hoverBtn == self then ns.hoverBtn = nil end
+    if self.lumenRankOn and not InCombatLockdown() then ResetRanks(self) end
     GameTooltip:Hide()
   end)
 end
@@ -136,6 +151,201 @@ local function SmartDispelMacro()
   return table.concat(lines, "\n")
 end
 
+
+---------------------------------------------------------------------------
+-- Best heal rank: out of combat, while you hover a frame, each click-cast
+-- heal is switched to the cheapest rank that still fills the player up
+-- (missing health minus heals already on the way). Heal sizes come from the
+-- spell tooltips, so your +healing is included the way the game shows it.
+-- In combat the game locks click-cast spells and hides party health, so
+-- there the binding casts the spell as you bound it (its highest rank).
+---------------------------------------------------------------------------
+local RANK_IDS = {
+  ["Lesser Heal"] = { 2050, 2052, 2053 },
+  ["Heal"] = { 2054, 2055, 6063, 6064 },
+  ["Greater Heal"] = { 2060, 10963, 10964, 10965, 25314 },
+  ["Flash Heal"] = { 2061, 9472, 9473, 9474, 10915, 10916, 10917 },
+  ["Prayer of Healing"] = { 596, 996, 10960, 10961, 25316 },
+  ["Healing Touch"] = { 5185, 5186, 5187, 5188, 5189, 6778, 8903, 9758, 9888, 9889, 25297 },
+  ["Regrowth"] = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
+  ["Healing Wave"] = { 331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357 },
+  ["Lesser Healing Wave"] = { 8004, 8008, 8010, 10466, 10467, 10468 },
+  ["Chain Heal"] = { 1064, 10622, 10623 },
+  ["Holy Light"] = { 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292 },
+  ["Flash of Light"] = { 19750, 19939, 19940, 19941, 19942, 19943 },
+}
+local Readable = function(v) if ns.Readable then return ns.Readable(v) end return v end
+
+local function SpellName(id)
+  if C_Spell and C_Spell.GetSpellName then
+    local ok, n = pcall(C_Spell.GetSpellName, id)
+    if ok and Readable(n) then return n end
+  end
+  if GetSpellInfo then return (GetSpellInfo(id)) end
+end
+
+local function IsKnownId(id)
+  if IsPlayerSpell then local ok, v = pcall(IsPlayerSpell, id) if ok and v then return true end end
+  if IsSpellKnown then local ok, v = pcall(IsSpellKnown, id) if ok and v then return true end end
+  return false
+end
+
+-- Average heal from the tooltip ("Heals your target for 307 to 353").
+local function HealOf(id)
+  if not (C_TooltipInfo and C_TooltipInfo.GetSpellByID) then return end
+  local ok, data = pcall(C_TooltipInfo.GetSpellByID, id)
+  if not ok or not data or not data.lines then return end
+  for i = 2, #data.lines do
+    local t = Readable(data.lines[i].leftText)
+    if type(t) == "string" then
+      t = t:gsub("(%d),(%d)", "%1%2")
+      local a, b = t:match("(%d+) to (%d+)")
+      if a then return (tonumber(a) + tonumber(b)) / 2 end
+      local one = t:match("[Hh]eals?[^%d]- for (%d+)")
+      if one then return tonumber(one) end
+    end
+  end
+end
+
+local function SubText(id)
+  if C_Spell and C_Spell.GetSpellSubtext then
+    local ok, v = pcall(C_Spell.GetSpellSubtext, id)
+    if ok and Readable(v) and v ~= "" then return v end
+  end
+end
+
+-- Spellbook entries named like the spell (a client that lists every rank).
+local function BookIds(base, out, seen)
+  if not (C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookItemInfo) then return end
+  local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+  local okN, n = pcall(C_SpellBook.GetNumSpellBookSkillLines)
+  if not okN or not n then return end
+  for i = 1, n do
+    local ok, line = pcall(C_SpellBook.GetSpellBookSkillLineInfo, i)
+    if ok and line and line.numSpellBookItems then
+      for j = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+        local ok2, info = pcall(C_SpellBook.GetSpellBookItemInfo, j, bank)
+        local id = ok2 and info and Readable(info.spellID)
+        if id and not seen[id] and Readable(info.name) == base then seen[id] = true out[#out + 1] = id end
+      end
+    end
+  end
+end
+
+local rankCache = {}
+local function RanksOf(base)
+  if rankCache[base] ~= nil then return rankCache[base] or nil end
+  local ids, seen = {}, {}
+  for _, id in ipairs(RANK_IDS[base] or {}) do
+    if not seen[id] and IsKnownId(id) and SpellName(id) == base then seen[id] = true ids[#ids + 1] = id end
+  end
+  BookIds(base, ids, seen)
+  local list = {}
+  for _, id in ipairs(ids) do
+    local heal = HealOf(id)
+    if heal then list[#list + 1] = { id = id, heal = heal, sub = SubText(id) } end
+  end
+  table.sort(list, function(a, b) return a.heal < b.heal end)
+  -- One rank (or none readable): nothing to choose.
+  rankCache[base] = #list >= 2 and list or false
+  return rankCache[base] or nil
+end
+
+local rankEv = CreateFrame("Frame")
+for _, e in ipairs({ "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_TAB" }) do
+  pcall(rankEv.RegisterEvent, rankEv, e)
+end
+
+-- What the unit needs, or nil when the game hides it.
+local function Need(unit)
+  if not unit or not UnitExists(unit) then return end
+  if Readable(UnitIsDeadOrGhost(unit)) ~= false then return end
+  local hp, max = Readable(UnitHealth(unit)), Readable(UnitHealthMax(unit))
+  if not hp or not max or max <= 0 then return end
+  local inc = 0
+  if UnitGetIncomingHeals then
+    local ok, v = pcall(UnitGetIncomingHeals, unit)
+    inc = ok and Readable(v) or 0
+  end
+  return math.max(0, max - hp - inc)
+end
+
+-- The cheapest rank that fills them up, else the biggest.
+function ns.BestRank(base, unit)
+  local list = RanksOf(base)
+  if not list then return end
+  local need = Need(unit)
+  if not need then return nil, nil, list end
+  for _, r in ipairs(list) do
+    if r.heal >= need then return r, need, list end
+  end
+  return list[#list], need, list
+end
+
+local ranked = setmetatable({}, { __mode = "k" }) -- buttons with a rank picked
+ResetRanks = function(btn)
+  for _, a in ipairs(btn.lumenRankAttrs or {}) do btn:SetAttribute(a[1], a[2]) end
+  btn.lumenRankOn = nil
+  ranked[btn] = nil
+end
+
+-- Entering combat: put every picked rank back to the spell as bound, since
+-- the game won't let it change until combat ends. (This event still comes
+-- just before the lock.)
+local function RankSignature()
+  local t = {}
+  for _, b in ipairs(ns.db.bindings or {}) do
+    local sp = b.spell and strtrim(b.spell) or ""
+    local l = sp ~= "" and RanksOf(sp)
+    if l then t[#t + 1] = sp .. #l end
+  end
+  return table.concat(t, ",")
+end
+local lastSig
+rankEv:RegisterEvent("PLAYER_REGEN_DISABLED")
+rankEv:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_REGEN_DISABLED" then
+    for b in pairs(ranked) do pcall(ResetRanks, b) end
+    return
+  end
+  wipe(rankCache)
+  if event == "PLAYER_EQUIPMENT_CHANGED" or not ns.db then return end
+  if rankEv.pending then return end
+  rankEv.pending = true
+  C_Timer.After(2, function()
+    rankEv.pending = nil
+    if not ns.db then return end
+    local sig = RankSignature()
+    if sig ~= lastSig then
+      lastSig = sig
+      if not InCombatLockdown() and ns.ApplyBindings then ns.SafeCall("click casting", ns.ApplyBindings) end
+    end
+  end)
+end)
+
+PickRanks = function(btn)
+  if InCombatLockdown() or not btn.lumenRankAttrs or #btn.lumenRankAttrs == 0 then return end
+  if ns.db.autoRank == false then if btn.lumenRankOn then ResetRanks(btn) end return end
+  local unit = btn.unit or btn:GetAttribute("unit")
+  for _, a in ipairs(btn.lumenRankAttrs) do
+    local r = ns.BestRank(a[2], unit)
+    local want = r and r.id or a[2]
+    if btn:GetAttribute(a[1]) ~= want then btn:SetAttribute(a[1], want) end
+  end
+  btn.lumenRankOn = true
+  ranked[btn] = true
+end
+
+local rankTick = CreateFrame("Frame")
+local rankAcc = 0
+rankTick:SetScript("OnUpdate", function(_, dt)
+  rankAcc = rankAcc + dt
+  if rankAcc < 0.25 then return end
+  rankAcc = 0
+  local b = ns.hoverBtn
+  if b and b.lumenRankAttrs then ns.SafeCall("heal rank", PickRanks, b) end
+end)
+
 local function Set(btn, name, value)
   btn:SetAttribute(name, value)
   applied[btn][#applied[btn] + 1] = name
@@ -150,6 +360,8 @@ local function ApplyTo(btn)
   ClearOverrideBindings(btn) -- hover keys; frame:ClearBindings() exists only in secure snippets
 
   local keys = 0
+  local rankAttrs = {}
+  btn.lumenRankAttrs = rankAttrs
   for _, b in ipairs(ns.db.bindings or {}) do
     local spell = b.spell and strtrim(b.spell) or ""
     if b.key and b.key ~= "" and spell ~= "" then
@@ -160,11 +372,13 @@ local function ApplyTo(btn)
       elseif prefix then
         Set(btn, prefix .. "type" .. n, macro and "macro" or "spell")
         Set(btn, prefix .. (macro and "macrotext" or "spell") .. n, macro or spell)
+        if not macro and RanksOf(spell) then rankAttrs[#rankAttrs + 1] = { prefix .. "spell" .. n, spell } end
       elseif keys < MAX_KEYS then
         keys = keys + 1
         Set(btn, "lumen-key" .. keys, b.key)
         Set(btn, "*type-LumenKey" .. keys, macro and "macro" or "spell")
         Set(btn, (macro and "*macrotext-LumenKey" or "*spell-LumenKey") .. keys, macro or spell)
+        if not macro and RanksOf(spell) then rankAttrs[#rankAttrs + 1] = { "*spell-LumenKey" .. keys, spell } end
       end
     end
   end

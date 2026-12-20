@@ -524,7 +524,22 @@ local function UpdateHealth(btn)
     status:SetText("Offline")
   elseif dead == true then
     status:SetTextColor(0.7, 0.7, 0.7)
-    status:SetText("Dead")
+    local label = "Dead"
+    if db.ghostMarker ~= false then
+      -- Released: they're a ghost now (a res still works, they accept it at
+      -- their corpse). A soulstone means they can come back by themselves.
+      if UnitIsGhost and Readable(UnitIsGhost(unit)) == true then
+        label = "Released"
+        status:SetTextColor(0.6, 0.8, 1)
+      elseif C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+        local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, "Soulstone Resurrection", "HELPFUL")
+        if ok and a then
+          label = "Soulstone"
+          status:SetTextColor(0.75, 0.5, 1)
+        end
+      end
+    end
+    status:SetText(label)
   elseif mode == "deficit" then
     TextColor(status, "colorDeficitText", db)
     local miss = MissingHealth(unit)

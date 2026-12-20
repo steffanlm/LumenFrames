@@ -906,6 +906,18 @@ local SECTIONS = {
     { "check", "resDoubleWarn", "Warn when you and someone else res the same player", "refresh",
       tip = "A red warning on screen when your res and another one go to the same dead player, or that player already has a res waiting. Who others res is guessed from their target." },
     { "check", "resDoubleSound", "Play a sound with that warning", "refresh" },
+    H("Cooldowns"),
+    { "check", "cdBar", "Show a row with your big heals and cooldowns", "refresh",
+      tip = "The game draws the countdown, so it keeps running in combat. Unlock frames to drag the row." },
+    { "check", "cdBarGroup", "Also show group cooldowns others used (Innervate, Power Infusion, Mana Tide...)", "refresh",
+      tip = "A second row while they're on cooldown, with who used it. Only casts the game shows to addons count, so some can be missed in combat. Cooldown lengths are the classic ones." },
+    { "check", "cdBarGroupOnly", "Only in a group", "refresh" },
+    { "slider", "cdBarSize", "Icon size", "refresh", min = 18, max = 56, step = 2 },
+    { "button", nil, "Put the cooldown row back in the middle", fn = function()
+      ns.db.cdBarX, ns.db.cdBarY = nil, nil
+      if ns.PlaceCooldownBar then ns.PlaceCooldownBar() end
+    end },
+    { "cooldownspells" },
     H("Announce in party chat"),
     { "check", "announceOOM", "Say \"OOM\" when your mana gets low in combat", "refresh",
       tip = "Once per fight (again only after you're back above the limit + 10%), at most every 30 seconds. Only in a group." },
@@ -945,6 +957,9 @@ local SECTIONS = {
     { "check", "bindingTooltip", "Show my bindings when I hover a frame", "refresh",
       tip = "Hovering any Lumen frame shows a tooltip: which mouse button or key casts which spell on that player." },
     { "check", "bindingTooltipCombat", "Show that tooltip in combat too", "refresh" },
+    { "check", "autoRank", "Heals: cast the cheapest rank that fills the player up", "refresh",
+      tip = "Out of combat, while you hover a frame, each click-cast heal (Heal, Flash Heal, Healing Touch, Holy Light...) switches to the smallest rank that covers the missing health, counting heals already on the way. In combat the game locks click casting and hides party health, so there it casts the rank you bound (the top one)." },
+    { "check", "rankTooltip", "Show the chosen rank in the binding tooltip", "refresh" },
     { "choice", "bindingTooltipAnchor", "Tooltip position", "refresh",
       options = { { "cursor", "Follow the mouse" }, { "default", "Blizzard's tooltip spot" } } },
     { "bindings" },
@@ -954,12 +969,41 @@ local SECTIONS = {
     { "check", "aggroBorder", "Red border on aggro: in a group", "refresh" },
     { "check", "aggroSolo", "Red border on aggro: when solo", "refresh" },
     { "check", "aggroOnTanks", "Show aggro on tanks too", "refresh" },
+    { "check", "aggroAlert", "Warn me when I pull aggro in a group (not when I'm the tank)", "refresh",
+      tip = "When a monster turns on you. Only in a group, and not when you're marked as tank." },
+    { "check", "aggroAlertSound", "Play a sound", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
+    { "check", "aggroAlertText", "Show \"You have aggro!\" on screen", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
+    { "check", "aggroAlertGlow", "Pulse an orange glow around my own frames", "refresh", enabledIf = function() return ns.db.aggroAlert ~= false end },
+    { "check", "ghostMarker", "Dead players: show \"Released\" or \"Soulstone\" instead of just \"Dead\"", "refresh" },
     { "check", "drownAlert", "Drowning alert (blue pulsing border)", "drown",
       tip = "Your frame: from your breath bar. Party members: the game hides their breath and combat log from addons on this client, so only your own frame can show it." },
     H(PLAYER),
     { "check", "drownEarly", "Warn me when my breath is low", "drown" },
   } },
 }
+
+-- One check per cooldown of your class in the cooldown row.
+for _, sec in ipairs(SECTIONS) do
+  local list = type(sec[2]) == "table" and sec[2] or {}
+  for i = #list, 1, -1 do
+    if type(list[i]) == "table" and list[i][1] == "cooldownspells" then
+      table.remove(list, i)
+      local spells = ns.CooldownSpellList and ns.CooldownSpellList() or {}
+      for j = #spells, 1, -1 do
+        local n = spells[j]
+        table.insert(list, i, { "check", "cdShow_" .. n, n, nil,
+          enabledIf = function() return ns.db.cdBar ~= false end,
+          get = function() return not (ns.db.cdHidden and ns.db.cdHidden[n]) end,
+          set = function(v)
+            ns.db.cdHidden = ns.db.cdHidden or {}
+            ns.db.cdHidden[n] = (not v) or nil
+            if ns.RebuildCooldownBar then ns.RebuildCooldownBar() end
+          end })
+      end
+      table.insert(list, i, H("In the row (spells you don't know yet are left out)"))
+    end
+  end
+end
 
 ---------------------------------------------------------------------------
 -- Widgets

@@ -930,3 +930,326 @@ end
 local mmEv = CreateFrame("Frame")
 mmEv:RegisterEvent("PLAYER_LOGIN")
 mmEv:SetScript("OnEvent", function() ns.SafeCall("minimap button", ns.ApplyMinimapButton) end)
+
+---------------------------------------------------------------------------
+-- Cooldown tracker: a row with your own big heals and cooldowns, and a
+-- second row with group cooldowns (Innervate, Power Infusion, Mana Tide...)
+-- that party members used where the game shows the cast.
+-- The countdown on your own icons is drawn by the game itself, so it keeps
+-- working in combat even where the numbers are hidden from addons.
+---------------------------------------------------------------------------
+local CD_OWN = {
+  PRIEST = { "Inner Focus", "Power Infusion", "Pain Suppression", "Guardian Spirit",
+    "Prayer of Mending", "Desperate Prayer", "Fear Ward", "Psychic Scream", "Fade", "Shadowfiend",
+    "Hymn of Hope", "Divine Hymn", "Lightwell", "Circle of Healing", "Penance" },
+  DRUID = { "Swiftmend", "Nature's Swiftness", "Innervate", "Rebirth", "Tranquility", "Barkskin",
+    "Wild Growth", "Tree of Life" },
+  SHAMAN = { "Nature's Swiftness", "Mana Tide Totem", "Riptide", "Earth Shield", "Reincarnation",
+    "Bloodlust", "Heroism", "Earth Elemental Totem", "Grounding Totem" },
+  PALADIN = { "Holy Shock", "Divine Favor", "Divine Illumination", "Lay on Hands", "Divine Shield",
+    "Divine Protection", "Blessing of Protection", "Hand of Protection", "Blessing of Freedom",
+    "Hand of Freedom", "Aura Mastery", "Divine Intervention", "Hammer of Justice" },
+}
+-- Group cooldowns: name -> seconds (classic values; Forever may differ).
+local CD_GROUP = {
+  ["Innervate"] = 360, ["Power Infusion"] = 180, ["Pain Suppression"] = 180, ["Guardian Spirit"] = 180,
+  ["Mana Tide Totem"] = 300, ["Bloodlust"] = 600, ["Heroism"] = 600, ["Rebirth"] = 1200,
+  ["Soulstone Resurrection"] = 1800, ["Tranquility"] = 480, ["Lay on Hands"] = 3600,
+  ["Divine Intervention"] = 3600, ["Hymn of Hope"] = 360, ["Divine Hymn"] = 480,
+  ["Nature's Swiftness"] = 180, ["Blessing of Protection"] = 300, ["Hand of Protection"] = 300,
+}
+
+local function KnownSpell(name)
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, name)
+    local id = ok and info and Readable(info.spellID)
+    if id then
+      if IsPlayerSpell and IsPlayerSpell(id) then return id end
+      if IsSpellKnown and IsSpellKnown(id) then return id end
+      if C_SpellBook and C_SpellBook.IsSpellKnown then
+        local ok2, k = pcall(C_SpellBook.IsSpellKnown, id)
+        if ok2 and k then return id end
+      end
+    end
+  end
+  if GetSpellInfo then
+    local _, _, _, _, _, _, id = GetSpellInfo(name)
+    if id then return id end
+  end
+end
+
+local cdBar = CreateFrame("Frame", "LumenCooldownBar", UIParent, "BackdropTemplate")
+cdBar:SetSize(100, 30)
+cdBar:SetClampedToScreen(true)
+cdBar:SetMovable(true)
+cdBar:RegisterForDrag("LeftButton")
+cdBar:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+cdBar:SetBackdropColor(0, 0, 0, 0)
+cdBar:Hide()
+cdBar:SetScript("OnDragStart", function(self) if not ns.db.locked then self:StartMoving() end end)
+cdBar:SetScript("OnDragStop", function(self)
+  self:StopMovingOrSizing()
+  ns.db.cdBarX, ns.db.cdBarY = self:GetCenter()
+end)
+
+local ownIcons, grpIcons = {}, {}
+local ownList = {}   -- { name, id }
+local grpUsed = {}   -- key -> { name, who, start, dur, icon }
+
+local function MakeIcon(list, i)
+  if list[i] then return list[i] end
+  local b = CreateFrame("Frame", nil, cdBar)
+  b.tex = b:CreateTexture(nil, "ARTWORK")
+  b.tex:SetAllPoints()
+  b.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+  b.cd:SetAllPoints()
+  if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(false) end
+  b.who = b:CreateFontString(nil, "OVERLAY")
+  b.who:SetPoint("TOP", b, "BOTTOM", 0, -1)
+  b.timer = b:CreateFontString(nil, "OVERLAY")
+  b.timer:SetPoint("CENTER")
+  b:EnableMouse(false)
+  b:SetScript("OnEnter", function(self)
+    if not self.spell then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(self.spell, 1, 0.82, 0)
+    if self.whoName then GameTooltip:AddLine("Used by " .. self.whoName, 1, 1, 1) end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  list[i] = b
+  return b
+end
+
+local function SpellIcon(name)
+  if C_Spell and C_Spell.GetSpellTexture then
+    local ok, t = pcall(C_Spell.GetSpellTexture, name)
+    if ok and t then return t end
+  end
+  return GetSpellTexture and GetSpellTexture(name) or 134400
+end
+
+local function BuildOwn()
+  wipe(ownList)
+  local _, class = UnitClass("player")
+  local seen = {}
+  for _, n in ipairs(CD_OWN[class] or {}) do
+    local id = KnownSpell(n)
+    if id and not seen[id] and not (ns.db.cdHidden and ns.db.cdHidden[n]) then
+      seen[id] = true
+      ownList[#ownList + 1] = { name = n, id = id }
+    end
+  end
+end
+ns.CooldownSpellList = function()
+  local _, class = UnitClass("player")
+  return CD_OWN[class] or {}
+end
+
+-- Own cooldown: returns start, duration (maybe secret), and whether it is a
+-- real cooldown (not just the global one) when that can be read.
+local function OwnCooldown(id)
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+    if ok and info then
+      local onGCD = Readable(info.isOnGCD)
+      return info.startTime, info.duration, onGCD
+    end
+  end
+  if GetSpellCooldown then
+    local ok, s, d = pcall(GetSpellCooldown, id)
+    if ok then return s, d end
+  end
+end
+
+local function PlaceCD()
+  local db = ns.db
+  cdBar:ClearAllPoints()
+  if db.cdBarX and db.cdBarY then
+    cdBar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", db.cdBarX, db.cdBarY)
+  else
+    cdBar:SetPoint("CENTER", UIParent, "CENTER", 0, -230)
+  end
+  local unlocked = not db.locked
+  cdBar:EnableMouse(unlocked)
+  cdBar:SetFrameStrata(unlocked and "FULLSCREEN_DIALOG" or "MEDIUM")
+  cdBar:SetBackdropColor(0.5, 0.83, 1, unlocked and 0.35 or 0)
+end
+ns.PlaceCooldownBar = PlaceCD
+if ns.ApplyLock then hooksecurefunc(ns, "ApplyLock", function() if ns.db then PlaceCD() end end) end
+
+local function UpdateCD()
+  local db = ns.db
+  if not db or db.cdBar == false or (db.cdBarGroupOnly and not IsInGroup()) then cdBar:Hide() return end
+  local size, gap = db.cdBarSize or 30, 4
+  local now = GetTime()
+  -- Own row.
+  local n = 0
+  for _, sp in ipairs(ownList) do
+    n = n + 1
+    local b = MakeIcon(ownIcons, n)
+    b:SetSize(size, size)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", cdBar, "TOPLEFT", (n - 1) * (size + gap), 0)
+    b.tex:SetTexture(SpellIcon(sp.id))
+    b.spell, b.whoName = sp.name, nil
+    b.who:SetText("")
+    b.timer:SetText("")
+    local s, d, onGCD = OwnCooldown(sp.id)
+    local rs, rd = Readable(s), Readable(d)
+    if rs and rd then
+      local real = rd > 1.6 and onGCD ~= true
+      if real then b.cd:SetCooldown(rs, rd) else b.cd:Clear() end
+      b.tex:SetDesaturated(real and (rs + rd - now) > 0)
+    elseif s and d then
+      pcall(b.cd.SetCooldown, b.cd, s, d) -- hidden numbers: the game draws it
+      b.tex:SetDesaturated(false)
+    else
+      b.cd:Clear()
+      b.tex:SetDesaturated(false)
+    end
+    b:EnableMouse(db.locked and true or false)
+    b:Show()
+  end
+  for i = n + 1, #ownIcons do ownIcons[i]:Hide() end
+  -- Group row (only what's on cooldown right now).
+  local m = 0
+  if db.cdBarGroup ~= false then
+    local list = {}
+    for k, e in pairs(grpUsed) do
+      if now >= e.start + e.dur then grpUsed[k] = nil else list[#list + 1] = e end
+    end
+    table.sort(list, function(a, b) return a.start + a.dur < b.start + b.dur end)
+    local gs = math.floor(size * 0.8)
+    for _, e in ipairs(list) do
+      m = m + 1
+      local b = MakeIcon(grpIcons, m)
+      b:SetSize(gs, gs)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", cdBar, "TOPLEFT", (m - 1) * (gs + gap + 6), -(n > 0 and size + 6 or 0))
+      b.tex:SetTexture(e.icon or SpellIcon(e.name))
+      b.tex:SetDesaturated(false)
+      b.cd:SetCooldown(e.start, e.dur)
+      b.spell, b.whoName = e.name, e.who
+      b.who:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+      b.who:SetText((e.who or ""):sub(1, 6))
+      b:EnableMouse(db.locked and true or false)
+      b:Show()
+    end
+  end
+  for i = m + 1, #grpIcons do grpIcons[i]:Hide() end
+  if n == 0 and m == 0 and db.locked then cdBar:Hide() return end
+  local cols = math.max(n, 1)
+  cdBar:SetSize(math.max(size, cols * (size + gap) - gap), (n > 0 and size or 0) + (m > 0 and (size * 0.8 + 18) or 0) + 2)
+  cdBar:Show()
+end
+ns.UpdateCooldownBar = UpdateCD
+
+local cdEv = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_LOGIN", "SPELLS_CHANGED", "SPELL_UPDATE_COOLDOWN", "UNIT_SPELLCAST_SUCCEEDED",
+  "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do pcall(cdEv.RegisterEvent, cdEv, e) end
+cdEv:SetScript("OnEvent", function(_, event, unit, _, spellID)
+  if not ns.db then return end
+  if event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if ns.db.cdBarGroup == false or not unit or unit == "player" then return end
+    if not (unit:match("^party%d") or unit:match("^raid%d")) then return end
+    local id = Readable(spellID)
+    if not id then return end
+    local name
+    if C_Spell and C_Spell.GetSpellName then local ok, v = pcall(C_Spell.GetSpellName, id) name = ok and Readable(v) end
+    if not name and GetSpellInfo then name = GetSpellInfo(id) end
+    local dur = name and CD_GROUP[name]
+    if not dur then return end
+    local who = Readable(UnitName(unit)) or "?"
+    grpUsed[who .. ":" .. name] = { name = name, who = who, start = GetTime(), dur = dur, icon = SpellIcon(id) }
+    ns.SafeCall("cooldowns", UpdateCD)
+    return
+  end
+  if event ~= "SPELL_UPDATE_COOLDOWN" then
+    BuildOwn()
+    PlaceCD()
+  end
+  ns.SafeCall("cooldowns", UpdateCD)
+end)
+local cdAcc = 0
+cdEv:SetScript("OnUpdate", function(_, dt)
+  cdAcc = cdAcc + dt
+  if cdAcc < 1 then return end
+  cdAcc = 0
+  if ns.db then ns.SafeCall("cooldowns", UpdateCD) end
+end)
+function ns.RebuildCooldownBar() if ns.db then BuildOwn() PlaceCD() UpdateCD() end end
+
+---------------------------------------------------------------------------
+-- Aggro alert: when YOU (not the tank) pull a monster's attention in a
+-- group: a sound, a warning on screen and a pulsing glow on your frames.
+---------------------------------------------------------------------------
+local hadAggro, lastAggroSound = false, 0
+
+local function Glow(btn, on)
+  if not btn or not btn.content then return end
+  if not btn.selfAggro then
+    if not on then return end
+    local g = CreateFrame("Frame", nil, btn.content, "BackdropTemplate")
+    g:SetPoint("TOPLEFT", -6, 6)
+    g:SetPoint("BOTTOMRIGHT", 6, -6)
+    g:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 3 })
+    g:SetBackdropBorderColor(1, 0.35, 0, 1)
+    g:SetFrameLevel((btn.content:GetFrameLevel() or 1) + 8)
+    local ag = g:CreateAnimationGroup()
+    ag:SetLooping("BOUNCE")
+    local a = ag:CreateAnimation("Alpha")
+    a:SetFromAlpha(1) a:SetToAlpha(0.25) a:SetDuration(0.45)
+    g.anim = ag
+    g:Hide()
+    btn.selfAggro = g
+  end
+  local g = btn.selfAggro
+  if on then
+    if not g:IsShown() then g:Show() g.anim:Play() end
+  elseif g:IsShown() then
+    g.anim:Stop() g:Hide()
+  end
+end
+
+local function OwnFrames(fn)
+  if ns.playerPlate then fn(ns.playerPlate) end
+  local h = LumenFramesPartyHeader
+  if h then
+    for _, c in ipairs({ h:GetChildren() }) do
+      if c.content and c.unit and UnitIsUnit and UnitIsUnit(c.unit, "player") then fn(c) end
+    end
+  end
+end
+
+local function CheckAggro()
+  local db = ns.db
+  local on = false
+  if db and db.aggroAlert ~= false and IsInGroup() then
+    local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player")
+    if role ~= "TANK" then
+      local ok, st = pcall(UnitThreatSituation, "player")
+      st = ok and Readable(st)
+      on = st ~= nil and st >= 2
+    end
+  end
+  if on and not hadAggro then
+    if db.aggroAlertSound ~= false and GetTime() - lastAggroSound > 3 then
+      lastAggroSound = GetTime()
+      pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
+    end
+    if db.aggroAlertText ~= false and RaidNotice_AddMessage and RaidWarningFrame then
+      pcall(RaidNotice_AddMessage, RaidWarningFrame, "You have aggro!", { r = 1, g = 0.4, b = 0.1 })
+    end
+  end
+  hadAggro = on
+  OwnFrames(function(b) Glow(b, on and db.aggroAlertGlow ~= false) end)
+end
+ns.CheckSelfAggro = CheckAggro
+
+local aggroEv = CreateFrame("Frame")
+aggroEv:RegisterUnitEvent("UNIT_THREAT_SITUATION_UPDATE", "player")
+aggroEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+aggroEv:RegisterEvent("GROUP_ROSTER_UPDATE")
+aggroEv:SetScript("OnEvent", function() ns.SafeCall("aggro alert", CheckAggro) end)
