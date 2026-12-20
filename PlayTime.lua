@@ -141,8 +141,8 @@ counter:SetScript("OnUpdate", function(_, dt)
   Count()
   -- Sleeping bag: start / stop the line when the buff comes or goes.
   local db = ns.db
+  local a = SleepAura()
   if db.sleepTimer ~= false then
-    local a = SleepAura()
     local was = sleepStart ~= nil
     if a then
       if not sleepStart then
@@ -157,6 +157,7 @@ counter:SetScript("OnUpdate", function(_, dt)
     sleepStart = nil
     Place()
   end
+  if ns.CheckSleepRunOut then ns.CheckSleepRunOut(a) end
   if sleepStart then line4:SetText("|cff9fd0ffSleeping bag  " .. HMS(GetTime() - sleepStart) .. "|r") end
   if f:IsShown() then
     line1:SetText("Session  " .. HMS(time() - (session or time())))
@@ -387,3 +388,89 @@ xe:SetScript("OnEvent", function()
   pending = true
   C_Timer.After(0.3, function() pending = nil; UpdateXP() end)
 end)
+
+---------------------------------------------------------------------------
+-- Sleeping bag reminder: when the sleeping bag buff runs out by itself
+-- (not when you get up early), suggest using the bag again, with a button
+-- that uses it (if one is in your bags).
+---------------------------------------------------------------------------
+local BAG_WORDS = { "sleeping bag", "bedroll" }
+local function FindBagItem()
+  if not (C_Container and C_Container.GetContainerNumSlots) then return end
+  for bag = 0, 4 do
+    for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      local id = info and ns.Readable(info.itemID)
+      if id then
+        local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
+        name = ns.Readable(name)
+        if type(name) == "string" then
+          local low = name:lower()
+          for _, w in ipairs(BAG_WORDS) do
+            if low:find(w, 1, true) then return name, id end
+          end
+        end
+      end
+    end
+  end
+end
+
+local rem = CreateFrame("Button", "LumenSleepReminder", UIParent, "SecureActionButtonTemplate,BackdropTemplate")
+rem:SetSize(260, 26)
+rem:SetPoint("TOP", UIParent, "TOP", 0, -170)
+rem:SetFrameStrata("HIGH")
+rem:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+rem:SetBackdropColor(0.05, 0.1, 0.2, 0.85)
+rem:SetBackdropBorderColor(0.5, 0.83, 1, 0.9)
+rem:RegisterForClicks("AnyUp", "AnyDown")
+rem.text = rem:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+rem.text:SetPoint("CENTER")
+rem:Hide()
+rem:SetScript("PostClick", function(self, button)
+  if not InCombatLockdown() then self:Hide() end
+end)
+rem:SetScript("OnEnter", function(self)
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  GameTooltip:SetText("Sleeping bag")
+  GameTooltip:AddLine("Your sleeping bag buff ran out. Using the bag again could be worth it.", 1, 1, 1, true)
+  GameTooltip:AddLine(self.itemName and "Left-click: use it. Right-click: dismiss." or "Click to dismiss.", 0.7, 0.7, 0.7, true)
+  GameTooltip:Show()
+end)
+rem:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local function ShowReminder()
+  if InCombatLockdown() then ns.AfterCombat("sleep reminder", ShowReminder) return end
+  local name = FindBagItem()
+  rem.itemName = name
+  if name then
+    rem:SetAttribute("type1", "item")
+    rem:SetAttribute("item1", name)
+    rem:SetAttribute("type2", nil)
+    rem.text:SetText("|cff9fd0ffSleeping bag ran out|r - click to use it again")
+  else
+    rem:SetAttribute("type1", nil)
+    rem:SetAttribute("item1", nil)
+    rem.text:SetText("|cff9fd0ffSleeping bag ran out|r - using it again could help")
+  end
+  rem:SetWidth(math.max(200, (rem.text:GetStringWidth() or 200) + 20))
+  rem:Show()
+  ns.Print("Your sleeping bag buff ran out. Using the sleeping bag again could be worth it.")
+  if PlaySound and SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 then pcall(PlaySound, SOUNDKIT.ALARM_CLOCK_WARNING_3, "Master") end
+end
+
+local lastSeen -- { name, exp } of the sleeping bag buff while it's on
+function ns.CheckSleepRunOut(a)
+  local db = ns.db
+  if a then
+    local exp = ns.Readable(a.expirationTime)
+    lastSeen = { exp = (type(exp) == "number" and exp > 0) and exp or nil }
+    if rem:IsShown() and not InCombatLockdown() then rem:Hide() end -- back in the bag
+    return
+  end
+  if not lastSeen then return end
+  local seen = lastSeen
+  lastSeen = nil
+  if db.sleepRemind == false then return end
+  -- Only when it ran out on its own: gone at (or after) its end time.
+  if seen.exp and GetTime() >= seen.exp - 2 then ShowReminder() end
+end

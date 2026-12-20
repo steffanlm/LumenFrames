@@ -428,6 +428,8 @@ local SECTIONS = {
       { "button", nil, "Preview flight timer", fn = function() ns.FlightTimerPreview(true) end },
       { "check", "sleepTimer", "Show how long I've been in my sleeping bag", "playtime",
       tip = "A line in the play time box while a buff with \"sleep\" or \"bedroll\" in its name is on you. Shows even with the play time turned off." },
+      { "check", "sleepRemind", "Remind me when the sleeping bag buff runs out", "refresh",
+        tip = "Only when it runs out by itself, not when you get up early. Shows a button that uses your sleeping bag again (if it's in your bags). Right-click it to dismiss." },
     { "choice", "playTimeFont", "Play time font", "playtime", options = ns.FLIGHT_FONTS },
     } },
   } },
