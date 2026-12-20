@@ -284,7 +284,7 @@ ns.defaults = {
   player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
-  xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "ping", dispelAlertFlash = true, dispelAlertGroupOnly = true,
+  targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "ping", dispelAlertFlash = true, dispelAlertGroupOnly = true,
   cdBar = true, cdBarGroup = true, cdBarGroupOnly = false, cdBarSize = 30, aggroAlert = true, aggroAlertSound = true, aggroAlertText = true, aggroAlertGlow = true, ghostMarker = true, autoRank = true, rankTooltip = true,
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, announceCC = true, announceCCStun = true, showName = true, sleepRemind = true, minimapButton = true, minimapAngle = 210, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,

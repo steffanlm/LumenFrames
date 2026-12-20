@@ -618,6 +618,100 @@ local function BlizzardTargetPosition()
   return UIParent:GetWidth() / 2 + 120, UIParent:GetHeight() - 20
 end
 
+---------------------------------------------------------------------------
+-- Raid markers: right-click the target's portrait for a row of the eight
+-- markers (and "clear"). Works in combat too; in a group the game only lets
+-- the leader or an assistant mark.
+---------------------------------------------------------------------------
+local MARKERS = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+local markerMenu
+local function MarkerMenu()
+  if markerMenu then return markerMenu end
+  local m = CreateFrame("Frame", "LumenMarkerMenu", UIParent, "BackdropTemplate")
+  m:SetFrameStrata("DIALOG")
+  m:SetClampedToScreen(true)
+  m:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  m:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
+  m:SetBackdropBorderColor(0.5, 0.83, 1, 0.8)
+  local size, gap = 24, 3
+  m:SetSize(9 * (size + gap) + gap, size + 2 * gap)
+  m.btns = {}
+  for i = 1, 9 do
+    local b = CreateFrame("Button", nil, m)
+    b:SetSize(size, size)
+    b:SetPoint("LEFT", gap + (i - 1) * (size + gap), 0)
+    local idx = i <= 8 and (9 - i) or 0 -- skull first, like the game's menu
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    if idx > 0 then
+      b.tex:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. idx)
+    else
+      b.tex:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+    end
+    b.sel = b:CreateTexture(nil, "BACKGROUND")
+    b.sel:SetPoint("TOPLEFT", -2, 2)
+    b.sel:SetPoint("BOTTOMRIGHT", 2, -2)
+    b.sel:SetColorTexture(1, 0.82, 0, 0.6)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnClick", function()
+      if UnitExists("target") then
+        local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
+        -- Picking the marker it already has takes it off.
+        SetRaidTarget("target", (idx > 0 and cur ~= idx) and idx or 0)
+      end
+      m:Hide()
+    end)
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText(idx > 0 and MARKERS[idx] or "Clear marker")
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b.idx = idx
+    m.btns[i] = b
+  end
+  -- Closes by itself when the mouse has been away from it for a moment.
+  local away = 0
+  m:SetScript("OnUpdate", function(self, dt)
+    if self:IsMouseOver() or (self.owner and self.owner:IsMouseOver()) then away = 0 return end
+    away = away + dt
+    if away > 1.5 then self:Hide() end
+  end)
+  m:SetScript("OnShow", function() away = 0 end)
+  m:RegisterEvent("PLAYER_TARGET_CHANGED")
+  m:SetScript("OnEvent", function(self) self:Hide() end)
+  tinsert(UISpecialFrames, "LumenMarkerMenu") -- Escape closes it
+  m:Hide()
+  markerMenu = m
+  return m
+end
+
+local function ShowMarkerMenu(owner)
+  if not UnitExists("target") then return end
+  local m = MarkerMenu()
+  local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
+  for _, b in ipairs(m.btns) do b.sel:SetShown(b.idx > 0 and b.idx == cur) end
+  m.owner = owner
+  m:ClearAllPoints()
+  m:SetPoint("BOTTOM", owner, "TOP", 0, 4)
+  m:Show()
+end
+
+local function SetupMarkerClick(f)
+  local p = f.portrait
+  p:EnableMouse(true)
+  p:SetScript("OnMouseUp", function(self, button)
+    if button == "RightButton" and ns.db.targetMarkerMenu ~= false then ShowMarkerMenu(self) end
+  end)
+  p:SetScript("OnEnter", function(self)
+    if ns.db.targetMarkerMenu == false or not UnitExists("target") then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Right-click: raid marker", 1, 0.82, 0)
+    GameTooltip:Show()
+  end)
+  p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 local function MakeFrame(name, unit, kind)
   local f = CreateFrame("Button", name, UIParent, "SecureUnitButtonTemplate")
   f.kind = kind
@@ -670,6 +764,7 @@ local function MakeFrame(name, unit, kind)
     ic.tex:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
     ic:Hide()
     f.targetClass = ic
+    SetupMarkerClick(f)
   end
   f.dragHint = f.overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   f.dragHint:SetPoint("BOTTOM", f, "TOP", 0, 2)

@@ -593,6 +593,8 @@ local SECTIONS = {
       { "button", nil, "Reset target position", fn = function() ns.ResetTargetPosition("target") end },
       { "slider", "targetWidth", "Width", "target", min = 120, max = 400, step = 1 },
       { "slider", "targetHeight", "Height", "target", min = 30, max = 120, step = 1 },
+      { "check", "targetMarkerMenu", "Right-click the portrait to set a raid marker (skull, cross...)", "refresh",
+        tip = "A row of the eight markers pops up above the portrait. Picking the one it already has removes it. In a group only the leader or an assistant can mark." },
       { "choice", "targetPortrait", "Round portrait (right side)", "target", options = PORTRAITS },
       { "choice", "targetBorder", "Classic border", "targetborder", options = BORDER_STYLES,
         tip = "Around the frame and portrait, like the player frame. With the elite/rare border style, that border replaces it on elites and rares; the dragon sits on top of it." },
