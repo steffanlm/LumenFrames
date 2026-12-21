@@ -190,6 +190,124 @@ local function UnitOK(unit, inCombat)
   return true
 end
 
+---------------------------------------------------------------------------
+-- Consumables on your own frame: flasks, elixirs, potions with a lasting
+-- buff, and food ("Well Fed"). Lumen learns which buffs come from items by
+-- looking at the use-spells of the consumables in your bags. A reminder
+-- flashes before one runs out and stays a while after it ran out. Click it
+-- to use the item again (out of combat).
+---------------------------------------------------------------------------
+local consNow = {}   -- spellId -> { exp, name, icon } seen on you (out of combat)
+local consGone = {}  -- spellId -> { at, name, icon } ran out
+local function ConsSpells()
+  ns.db.consumeSpells = ns.db.consumeSpells or {}
+  return ns.db.consumeSpells
+end
+local function ScanBags()
+  if InCombatLockdown() or not (C_Container and C_Container.GetContainerNumSlots) then return end
+  local known = ConsSpells()
+  for bag = 0, 4 do
+    for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      local id = info and info.itemID
+      if id then
+        pcall(function()
+          local classID = select(6, C_Item.GetItemInfoInstant(id))
+          if classID == 0 then
+            local _, spellID = C_Item.GetItemSpell(id)
+            if type(spellID) == "number" then known[spellID] = { item = id } end
+          end
+        end)
+      end
+    end
+  end
+end
+local function IsConsumableAura(a)
+  local id, name = Readable(a.spellId), Readable(a.name)
+  local dur = Readable(a.duration)
+  if type(dur) ~= "number" or dur < 60 then return false end
+  if name == "Well Fed" then return true end
+  return id ~= nil and ConsSpells()[id] ~= nil
+end
+local function ItemFor(spellID, name)
+  local e = spellID and ConsSpells()[spellID]
+  if e and e.item and C_Item.GetItemCount and (tonumber(C_Item.GetItemCount(e.item)) or 0) > 0 then return e.item end
+  if name == "Well Fed" then return nil end
+end
+
+-- Out of combat: refresh what's on you and notice what ran out.
+local function ReadConsumables(auras)
+  local seen = {}
+  for _, a in ipairs(auras or {}) do
+    if IsConsumableAura(a) then
+      local id = Readable(a.spellId) or Readable(a.name)
+      seen[id] = true
+      consNow[id] = { exp = Readable(a.expirationTime), name = Readable(a.name), icon = Readable(a.icon), spellID = Readable(a.spellId) }
+      consGone[id] = nil
+    end
+  end
+  for id, e in pairs(consNow) do
+    if not seen[id] then
+      consNow[id] = nil
+      -- Gone at about its end time: it ran out (not cancelled, not a death).
+      if type(e.exp) == "number" and GetTime() >= e.exp - 5 and not UnitIsDeadOrGhost("player") then
+        consGone[id] = { at = GetTime(), name = e.name, icon = e.icon, spellID = e.spellID }
+      end
+    end
+  end
+end
+
+-- Adds reminder icons after the group-buff ones; returns the new count.
+local function ConsumableIcons(btn, unit, n, soon, inCombat)
+  local db = ns.db
+  if db.missingConsumables == false then return n end
+  local now = GetTime()
+  local keep = (db.consumeRemindMins or 10) * 60
+  local list = {}
+  for id, e in pairs(consNow) do
+    local left = type(e.exp) == "number" and (e.exp - now) or nil
+    if left and left <= 0 then
+      consNow[id] = nil
+      consGone[id] = { at = e.exp, name = e.name, icon = e.icon, spellID = e.spellID }
+    elseif left and soon > 0 and left <= soon then
+      list[#list + 1] = { e = e, left = left }
+    elseif left then
+      local at = now + left - soon
+      if not btn.missingRecheck or at < btn.missingRecheck then btn.missingRecheck = at end
+    end
+  end
+  for id, g in pairs(consGone) do
+    if now - g.at > keep then consGone[id] = nil else list[#list + 1] = { e = g } end
+  end
+  for _, it in ipairs(list) do
+    if n >= 5 then break end
+    n = n + 1
+    local ic = MissingIcon(btn, n)
+    local e = it.e
+    ic.tex:SetTexture(e.icon or 134400)
+    ic.auraUnit, ic.auraInstance, ic.auraSpell = nil, nil, nil
+    if not inCombat then
+      ic:EnableMouse(true)
+      if ic.SetMouseClickEnabled then ic:SetMouseClickEnabled(false) end
+    end
+    ic.cd:Clear()
+    ic.count:SetText("|cffff3030!|r")
+    ic:SetBackdropBorderColor(0, 0, 0, 0)
+    ic.lumenMissing = it.left and ((e.name or "?") .. (" (runs out in %d s)"):format(math.floor(it.left + 0.5)))
+      or ((e.name or "?") .. " ran out")
+    ns.MissingFlash(ic, it.left ~= nil)
+    ic.lumenCast, ic.lumenCastUnit, ic.lumenCastBtn = nil, unit, btn
+    ic.lumenUseItem = ItemFor(e.spellID, e.name)
+    ns.missingIcons[ic] = true
+    ic:Show()
+  end
+  return n
+end
+local bagEv = CreateFrame("Frame")
+bagEv:RegisterEvent("BAG_UPDATE_DELAYED")
+bagEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+bagEv:SetScript("OnEvent", function() if ns.db then ns.SafeCall("consumables", ScanBags) end end)
+
 local function UpdateMissingReal(btn, unit, auras)
   if btn.missingExtra then for _, ic in pairs(btn.missingExtra) do ic:Hide() ns.MissingFlash(ic, false) end end
   btn.missing:Hide()
@@ -219,6 +337,7 @@ local function UpdateMissingReal(btn, unit, auras)
         end
       end
     end
+    if unit == "player" or Readable(UnitIsUnit(unit, "player")) == true then ReadConsumables(auras) end
     if hidden then return end -- can't read every buff: don't nag
     cache = {}
     for _, fam in ipairs(MyFamilies()) do
@@ -274,12 +393,13 @@ local function UpdateMissingReal(btn, unit, auras)
         else ic:SetBackdropBorderColor(1, 0.15, 0.15, 1) end
         ic.lumenMissing = expiring and (fam.cast .. (" (runs out in %d s)"):format(math.floor(left + 0.5))) or fam.cast
         ns.MissingFlash(ic, expiring)
-        ic.lumenCast, ic.lumenCastUnit, ic.lumenCastBtn = fam.cast, unit, btn
+        ic.lumenCast, ic.lumenCastUnit, ic.lumenCastBtn, ic.lumenUseItem = fam.cast, unit, btn, nil
         ns.missingIcons[ic] = true
         ic:Show()
       end
     end
   end
+  if btn.kind == "player" then n = ConsumableIcons(btn, unit, n, soon, inCombat) end
 end
 
 -- Your own buff casts in combat: the cache learns them, so a reminder goes
@@ -1346,7 +1466,12 @@ local function ClickFor(ic)
     if not i then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Missing: " .. tostring(i.lumenMissing or i.lumenCast or "?"), 1, 0.82, 0)
-    GameTooltip:AddLine("Click: cast " .. tostring(i.lumenCast), 0.6, 1, 0.6)
+    if i.lumenUseItem then
+      local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(i.lumenUseItem)
+      GameTooltip:AddLine("Click: use " .. tostring(name or "it again"), 0.6, 1, 0.6)
+    else
+      GameTooltip:AddLine("Click: cast " .. tostring(i.lumenCast), 0.6, 1, 0.6)
+    end
     GameTooltip:Show()
   end)
   b:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1360,13 +1485,21 @@ local function SyncMissingClicks()
   local on = ns.db and ns.db.missingClickCast ~= false
   for ic in pairs(ns.missingIcons) do
     local btn = ic.lumenCastBtn
-    local ok = on and ic:IsVisible() and ic.lumenCast and ic.lumenCastUnit and btn
+    local ok = on and ic:IsVisible() and (ic.lumenCast or ic.lumenUseItem) and ic.lumenCastUnit and btn
       and btn.kind ~= "target" and btn.kind ~= "tot" and not btn.isPet
     local b = clickPool[ic]
     if ok then
       b = b or ClickFor(ic)
       b.icon = ic
-      b:SetAttribute("spell1", ic.lumenCast)
+      if ic.lumenUseItem then
+        b:SetAttribute("type1", "item")
+        b:SetAttribute("item1", "item:" .. ic.lumenUseItem)
+        b:SetAttribute("spell1", nil)
+      else
+        b:SetAttribute("type1", "spell")
+        b:SetAttribute("spell1", ic.lumenCast)
+        b:SetAttribute("item1", nil)
+      end
       b:SetAttribute("unit", ic.lumenCastUnit)
       b:ClearAllPoints()
       b:SetAllPoints(ic)
