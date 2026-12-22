@@ -600,7 +600,7 @@ local function NextText(btn)
   local fs = btn.combatPool[i]
   fs.anim:Stop()
   fs:ClearAllPoints()
-  local db = ns.db
+  local db = ns.TDB(btn)
   local pos = db.combatTextPos or "CENTER"
   local spread = db.combatTextSpread ~= false and (X_STEPS[i] or 0) or 0
   fs:SetPoint(pos, spread + (db.combatTextX or 0), (db.combatTextY or 0) - 2)
@@ -609,7 +609,7 @@ end
 
 function ns.CombatText(btn, action, flags, amount)
   if not btn.combatPool or not Wanted(btn) then return end
-  local db = ns.db
+  local db = ns.TDB(btn) -- each frame its own sizes, spots and colors
   stats.events = stats.events + 1
   local a = Readable(action)
   if a == nil then stats.last = "hidden by the game" return end -- can't tell damage from healing

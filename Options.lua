@@ -214,6 +214,39 @@ local function ManaText(pre)
   }
 end
 -- extras go first; tail entries go at the bottom, after the shared ones.
+-- Damage / heal numbers and dodge / parry text, one tab per frame.
+local function CombatTab(pre, kind)
+  local function O(e) return Own(pre, e) end
+  local list = {
+    H("Damage and healing numbers"),
+    { "check", "combatText_" .. kind, "Show numbers on this frame", "refresh" },
+    O({ "check", "combatTextHeals", "Show heals and HoT ticks (green)", "refresh" }),
+    O({ "check", "combatTextDamage", "Show damage (red)", "refresh" }),
+    O({ "slider", "combatTextSize", "Number size", "style", min = 8, max = 30, step = 1,
+      tip = "Crits show 4 bigger." }),
+    O({ "grid", "combatTextPos", "Number position on the health bar", "refresh" }),
+    O({ "slider", "combatTextX", "Nudge left / right", "refresh", min = -100, max = 100, step = 1 }),
+    O({ "slider", "combatTextY", "Nudge down / up", "refresh", min = -40, max = 40, step = 1 }),
+    O({ "color", "colorCombatHeal", "Heal color", "refresh" }),
+    O({ "color", "colorCombatDamage", "Damage color", "refresh" }),
+    O({ "check", "combatTextSpread", "Spread numbers sideways when several land at once", "refresh" }),
+    O({ "slider", "combatTextDuration", "How long numbers stay (seconds)", "refresh", min = 0.5, max = 3, step = 0.1,
+      fmt = function(v) return ("%.1f s"):format(v) end }),
+    O({ "slider", "combatTextRise", "How far numbers float up", "refresh", min = 0, max = 40, step = 1 }),
+    H("Dodge, parry, miss, block..."),
+    O({ "check", "combatTextAvoid", "Show dodge, parry, miss, block, resist, immune", "refresh",
+      tip = "Their own small text with its own spot, apart from the damage and heal numbers." }),
+    O({ "slider", "avoidTextSize", "Text size", "refresh", min = 6, max = 24, step = 1 }),
+    O({ "grid", "avoidTextPos", "Position on the health bar", "refresh" }),
+    O({ "slider", "avoidTextX", "Nudge left / right", "refresh", min = -100, max = 100, step = 1 }),
+    O({ "slider", "avoidTextY", "Nudge down / up", "refresh", min = -40, max = 40, step = 1 }),
+    O({ "slider", "avoidTextRise", "How far it floats up", "refresh", min = 0, max = 30, step = 1 }),
+    O({ "color", "colorAvoidText", "Color", "refresh" }),
+  }
+  local copy = CopyFromParty(pre, ns.COMBAT_KEYS or {}, "combat text")
+  if copy then list[#list + 1] = copy end
+  return list
+end
 local function HealthTab(pre, outsideOptions, tail, ...)
   local t = Add({}, ...)
   for _, e in ipairs(HealthText(pre, outsideOptions)) do t[#t + 1] = e end
@@ -465,6 +498,7 @@ local SECTIONS = {
       { "slider", "partyClassIconX", "Class icon: nudge left / right", "style", min = -60, max = 60, step = 1 },
       { "slider", "partyClassIconY", "Class icon: nudge down / up", "style", min = -30, max = 30, step = 1 }) },
     { "Health", HealthTab("", OUTSIDE2, nil) },
+    { "Combat text", CombatTab("", "party") },
     { "Mana", ManaTab("",
       { "choice", "partyPower", "Mana bars", "refresh",
         options = { { "none", "None" }, { "healers", "Healers only" }, { "all", "Everyone" } } },
@@ -511,6 +545,7 @@ local SECTIONS = {
       { "check", "playerClassIcon", "Small class icon by the name", "style",
         tip = "Needs Show class icon. Turn off if the portrait already shows your class." }) },
     { "Health", HealthTab("player_", OUTSIDE2, nil) },
+    { "Combat text", CombatTab("player_", "player") },
     { "Mana", ManaTab("player_",
       { "check", "playerPower", "Show mana bar", "refresh" },
       { "slider", "playerPowerHeight", "Mana bar height", "style", min = 2, max = 40, step = 1 },
@@ -620,6 +655,7 @@ local SECTIONS = {
         options = { { "percent", "Percent" }, { "current", "Current health" }, { "deficit", "Missing health" },
           { "same", "Same as below" }, { "none", "None" } },
         tip = "Enemies use this; friendly targets use the Health text choice below." }) },
+    { "Combat text", CombatTab("target_", "target") },
     { "Mana", ManaTab("target_",
       { "check", "targetPower", "Show mana / power bar", "target" },
       { "slider", "targetPowerHeight", "Power bar height", "target", min = 2, max = 40, step = 1 }) },
@@ -703,6 +739,7 @@ local SECTIONS = {
     } },
     { "Name and roles", NameTab("tot_", "tot") },
     { "Health", HealthTab("tot_", OUTSIDE2, nil) },
+    { "Combat text", CombatTab("tot_", "tot") },
     { "Mana", ManaTab("tot_",
       { "check", "totPower", "Show mana / power bar", "target" },
       { "slider", "totPowerHeight", "Power bar height", "target", min = 2, max = 20, step = 1 }) },
@@ -777,36 +814,6 @@ local SECTIONS = {
     end, tip = "Text colors are on each frame's Health and Mana tabs." },
   } },
   { "Combat feedback", ownSubs = true, subs = {
-    { "Numbers", {
-    H("Damage and healing numbers"),
-    { "check", "combatText_party", "Party frames", "refresh" },
-    { "check", "combatText_player", "Player frame", "refresh" },
-    { "check", "combatText_target", "Target frame", "refresh" },
-    { "check", "combatText_tot", "Target of target", "refresh" },
-    { "check", "combatTextHeals", "Show heals and HoT ticks (green)", "refresh" },
-    { "check", "combatTextDamage", "Show damage (red)", "refresh" },
-    { "slider", "combatTextSize", "Number size", "style", min = 8, max = 30, step = 1 },
-    { "grid", "combatTextPos", "Number position on the health bar", "refresh" },
-    { "slider", "combatTextX", "Nudge left / right", "refresh", min = -100, max = 100, step = 1 },
-    { "slider", "combatTextY", "Nudge down / up", "refresh", min = -40, max = 40, step = 1 },
-    { "color", "colorCombatHeal", "Heal color", "refresh" },
-    { "color", "colorCombatDamage", "Damage color", "refresh" },
-    { "check", "combatTextSpread", "Spread numbers sideways when several land at once", "refresh" },
-    { "slider", "combatTextDuration", "How long numbers stay (seconds)", "refresh", min = 0.5, max = 3, step = 0.1,
-      fmt = function(v) return ("%.1f s"):format(v) end },
-    { "slider", "combatTextRise", "How far numbers float up", "refresh", min = 0, max = 40, step = 1 },
-    } },
-    { "Dodge and parry", {
-    H("Dodge, parry, miss, block..."),
-    { "check", "combatTextAvoid", "Show dodge, parry, miss, block, resist, immune", "refresh",
-      tip = "Their own small text with its own spot, apart from the damage and heal numbers." },
-    { "grid", "avoidTextPos", "Position on the health bar", "refresh" },
-    { "slider", "avoidTextX", "Nudge left / right", "refresh", min = -100, max = 100, step = 1 },
-    { "slider", "avoidTextY", "Nudge down / up", "refresh", min = -40, max = 40, step = 1 },
-    { "slider", "avoidTextSize", "Text size", "refresh", min = 6, max = 24, step = 1 },
-    { "slider", "avoidTextRise", "How far it floats up", "refresh", min = 0, max = 30, step = 1 },
-    { "color", "colorAvoidText", "Color", "refresh" },
-    } },
     { "Health line", {
     H("Health line (marks where the health ends)"),
     { "check", "healthMarker_target", "Target frame", "style" },

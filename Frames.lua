@@ -98,6 +98,12 @@ local NAME_KEYS = { namePos = 1, nameX = 1, nameY = 1, nameSize = 1, levelSize =
   raidIcon = 1, raidIconPos = 1, raidIconGridPos = 1, raidIconSize = 1, raidIconX = 1, raidIconY = 1,
   missingWhere = 1, missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1,
   showTankIcon = 1, showHealerIcon = 1, roleIconFree = 1, roleIconPos = 1, roleIconX = 1, roleIconY = 1 }
+-- Damage / heal numbers and dodge / parry text (each frame its own).
+local COMBAT_KEYS = { combatTextHeals = 1, combatTextDamage = 1, combatTextSize = 1, combatTextPos = 1,
+  combatTextX = 1, combatTextY = 1, colorCombatHeal = 1, colorCombatDamage = 1, combatTextSpread = 1,
+  combatTextDuration = 1, combatTextRise = 1, combatTextAvoid = 1, avoidTextPos = 1, avoidTextX = 1,
+  avoidTextY = 1, avoidTextSize = 1, avoidTextRise = 1, colorAvoidText = 1 }
+ns.COMBAT_KEYS = COMBAT_KEYS
 ns.HEALTH_TEXT_KEYS, ns.MANA_TEXT_KEYS, ns.NAME_KEYS = HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS
 local OWN_KINDS = { player = "player_", target = "target_", tot = "tot_", pet = "pet_" }
 ns.OWN_KINDS = OWN_KINDS
@@ -109,7 +115,7 @@ local function TDB(btn)
   if not v then
     v = setmetatable({}, { __index = function(_, k)
       local db = ns.db
-      if HEALTH_TEXT_KEYS[k] or MANA_TEXT_KEYS[k] or NAME_KEYS[k] then
+      if HEALTH_TEXT_KEYS[k] or MANA_TEXT_KEYS[k] or NAME_KEYS[k] or COMBAT_KEYS[k] then
         local own = db[pre .. k]
         if own ~= nil then return own end
       end
@@ -166,7 +172,7 @@ function ns.MigrateTextSettings(db)
   for kind, pre in pairs(OWN_KINDS) do
     -- Name keys too: each frame keeps its own value from now on, so changing
     -- one frame (e.g. party role icons) never changes another.
-    for _, keys in ipairs({ HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS }) do
+    for _, keys in ipairs({ HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS, COMBAT_KEYS }) do
       for k in pairs(keys) do
         if db[pre .. k] == nil then db[pre .. k] = CopyValue(db[k]) end
       end
