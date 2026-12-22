@@ -281,7 +281,7 @@ ns.defaults = {
   missingSpiritAll = false, missingInnerFire = true,
   missingWhere = "inside", missingPos = "LEFT", missingX = 6, missingY = 1, missingSize = 14,
   -- The player frame has its own spot (not linked to the party frames).
-  player_missingWhere = "above", player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
+  player_missingWhere = "inside", player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
   missingClickCast = true, missingConsumables = true, consumeRemindMins = 10, targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "ping", dispelAlertFlash = true, dispelAlertGroupOnly = true,
@@ -321,6 +321,7 @@ ns.defaults = {
   npColor_medium = { r = 1.00, g = 0.60, b = 0.10 },
   npColor_low = { r = 0.40, g = 1.00, b = 0.40 },
   npIconSize = 30, npPos = "RIGHT", npX = 0, npY = 0,
+  npMarker = true, npMarkerPos = "TOP", npMarkerSize = 22, npMarkerX = 0, npMarkerY = 0,
   npPulse = true,
   drownAlert = true,           -- blue pulsing border when drowning
   drownEarly = true,           -- your frame: warn when breath runs low
@@ -401,6 +402,10 @@ f:SetScript("OnEvent", function(_, event, arg1)
       LumenFramesDB.hotGradFlipped = true
     end
     if ns.MigrateTextSettings then ns.MigrateTextSettings(LumenFramesDB) end
+    if not LumenFramesDB.missingWhereFix then -- "above" was a default for one day by mistake
+      if LumenFramesDB.player_missingWhere == "above" then LumenFramesDB.player_missingWhere = "inside" end
+      LumenFramesDB.missingWhereFix = true
+    end
     if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
       local d = LumenFramesDB
       d.pet_namePos, d.pet_nameX, d.pet_nameY, d.pet_nameSize = "LEFT", 0, 0, 10

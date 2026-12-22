@@ -1,6 +1,6 @@
 -- Lumen Frames: threat signs on enemy nameplates.
--- Adds a small icon to Blizzard's own nameplates; nothing on the plate is
--- restyled, moved or hidden. Three levels, from your point of view:
+-- Adds a small icon to Blizzard's own nameplates. Only the plate's raid marker is
+-- faded (when Lumen draws its own marker). Three levels, from your point of view:
 --   aggro  (it is attacking you)           red warning sign
 --   medium (you're above the tank: about to pull it)  orange "!"
 --   low    (in combat, it isn't after you)  small green check
@@ -62,8 +62,65 @@ local function StyleIcon(ov, lv)
   end
 end
 
+-- Raid target marker (skull, X ...) drawn by Lumen, with its own spot.
+local MARKER_TEX = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
+local function MarkerOn() return ns.db.npMarker end
+local function StyleMarker(ov)
+  local db, m = ns.db, ov.marker
+  local size = db.npMarkerSize or 22
+  m:SetSize(size, size)
+  m:ClearAllPoints()
+  local pos, x, y = db.npMarkerPos or "TOP", db.npMarkerX or 0, db.npMarkerY or 0
+  local side = (ov.isMock and 0 or -7) + y
+  if pos == "LEFT" then
+    m:SetPoint("RIGHT", ov, "LEFT", -2 + x, side)
+  elseif pos == "RIGHT" then
+    m:SetPoint("LEFT", ov, "RIGHT", 16 + x, side)
+  else
+    m:SetPoint("BOTTOM", ov, "TOP", x, 2 + y)
+  end
+end
+local function SetMarker(m, idx)
+  local col, row = (idx - 1) % 4, math.floor((idx - 1) / 4)
+  m:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.25, (row + 1) * 0.25)
+end
+-- Threat sign and marker in the same spot: put the sign beside the marker.
+local function PlaceThreatBeside(ov, markerShown)
+  local db = ns.db
+  local share = markerShown and (db.npMarkerPos or "TOP") == db.npPos
+  if share == ov.sharing then return end
+  ov.sharing = share
+  for _, lv in ipairs(LEVELS) do
+    local icon = ov.icons[lv.key]
+    if share then
+      icon:ClearAllPoints()
+      if db.npPos == "LEFT" then
+        icon:SetPoint("RIGHT", ov.marker, "LEFT", -2, 0)
+      else
+        icon:SetPoint("LEFT", ov.marker, "RIGHT", 2, 0)
+      end
+    else
+      StyleIcon(ov, lv)
+    end
+  end
+end
+-- Blizzard's own marker on the plate: faded out while Lumen draws one.
+local function BlizzMarkers(plate)
+  local uf, out = plate.UnitFrame, {}
+  for _, f in ipairs({ uf and uf.RaidTargetFrame, uf and uf.raidIcon, uf and uf.RaidTargetIcon,
+      plate.RaidTargetFrame }) do
+    if f then out[#out + 1] = f end
+  end
+  return out
+end
+local function ShowBlizzMarker(plate, show)
+  for _, f in ipairs(BlizzMarkers(plate)) do pcall(f.SetAlpha, f, show and 1 or 0) end
+end
+
 local function Restyle(ov)
   for _, lv in ipairs(LEVELS) do StyleIcon(ov, lv) end
+  StyleMarker(ov)
+  ov.sharing = nil
   ov.pulseOn = ns.db.npPulse
   if not ov.pulseOn then ov.pulse:Stop() ov.icons.aggro:SetAlpha(1) end
 end
@@ -76,6 +133,9 @@ local function CreateOverlay(parent, anchor)
   -- with ignore-parent-alpha; do the same so the sign isn't invisible.
   if ov.SetIgnoreParentAlpha then ov:SetIgnoreParentAlpha(true) end
   ov.icons = {}
+  ov.marker = ov:CreateTexture(nil, "OVERLAY")
+  ov.marker:SetTexture(MARKER_TEX)
+  ov.marker:Hide()
   for _, lv in ipairs(LEVELS) do
     local t = ov:CreateTexture(nil, "OVERLAY")
     t:SetTexture(lv.tex)
@@ -101,7 +161,33 @@ end
 
 local function HideAll(ov)
   for _, t in pairs(ov.icons) do t:Hide() end
+  ov.marker:Hide()
   ov.pulse:Stop()
+end
+
+-- Returns true when Lumen shows a marker on this plate.
+local function UpdateMarker(ov, plate, unit)
+  if not MarkerOn() then
+    ov.marker:Hide()
+    if ov.blizzHidden then ShowBlizzMarker(plate, true) ov.blizzHidden = nil end
+    return false
+  end
+  local idx = GetRaidTargetIndex and GetRaidTargetIndex(unit)
+  local r = Readable(idx)
+  if idx ~= nil and r == nil then
+    -- Hidden by the game (secret): leave Blizzard's marker visible instead.
+    ov.marker:Hide()
+    if ov.blizzHidden then ShowBlizzMarker(plate, true) ov.blizzHidden = nil end
+    return false
+  end
+  if not ov.blizzHidden then ShowBlizzMarker(plate, false) ov.blizzHidden = true end
+  if type(r) == "number" and r >= 1 and r <= 8 then
+    SetMarker(ov.marker, r)
+    ov.marker:Show()
+    return true
+  end
+  ov.marker:Hide()
+  return false
 end
 
 local function UpdateUnit(unit)
@@ -109,8 +195,8 @@ local function UpdateUnit(unit)
   if not plate then return end
   local ov = overlays[plate]
   local db = ns.db
-  if not db.npThreat or Readable(UnitCanAttack("player", unit)) == false then
-    if ov then HideAll(ov) end
+  if not (db.npThreat or db.npMarker) then
+    if ov then HideAll(ov) UpdateMarker(ov, plate, unit) end
     return
   end
   if not ov then
@@ -129,9 +215,15 @@ local function UpdateUnit(unit)
     overlays[plate] = ov
   end
   ov.unit = unit
+  PlaceThreatBeside(ov, UpdateMarker(ov, plate, unit))
+  if not db.npThreat or Readable(UnitCanAttack("player", unit)) == false then
+    for _, t in pairs(ov.icons) do t:Hide() end
+    ov.pulse:Stop()
+    return
+  end
   local status = UnitThreatSituation("player", unit)
   ov.lastStatus = status
-  if status == nil then HideAll(ov) return end
+  if status == nil then for _, t in pairs(ov.icons) do t:Hide() end ov.pulse:Stop() return end
   local r = Readable(status)
   ov.lastMode = r and "readable" or "secret"
   for _, lv in ipairs(LEVELS) do
@@ -180,7 +272,7 @@ ev:SetScript("OnEvent", function(_, event, unit)
     local plate = PlateFor(unit)
     local ov = plate and overlays[plate]
     if ov then HideAll(ov) end
-  elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+  elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" or event == "RAID_TARGET_UPDATE" then
     UpdateAllPlates()
   elseif unit and unit:find("^nameplate") then
     UpdateUnit(unit)
@@ -189,7 +281,7 @@ ev:SetScript("OnEvent", function(_, event, unit)
   end
 end)
 for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-    "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do
+    "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "RAID_TARGET_UPDATE" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 -- Threat shifts don't always fire an event for every plate: refresh in combat.
@@ -287,6 +379,10 @@ function ns.PreviewNameplates()
       for _, other in ipairs(LEVELS) do ov.icons[other.key]:Hide() end
       ov.icons[lv.key]:SetShown(Enabled(lv.key) and true or false)
       ov.icons[lv.key]:SetAlpha(1)
+      local showMarker = MarkerOn() and lv.key == "aggro"
+      if showMarker then SetMarker(ov.marker, 8) end
+      ov.marker:SetShown(showMarker and true or false)
+      PlaceThreatBeside(ov, showMarker)
       if lv.key == "aggro" and ov.pulseOn and Enabled("aggro") then ov.pulse:Play() else ov.pulse:Stop() end
     end
     mock:Show()
