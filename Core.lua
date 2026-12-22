@@ -279,9 +279,9 @@ ns.defaults = {
   -- Group helpers (Helpers.lua)
   missingFort = true, missingSpirit = true, missingShadowProt = false, missingMotw = true, missingAI = true,
   missingSpiritAll = false, missingInnerFire = true,
-  missingPos = "LEFT", missingX = 6, missingY = 1, missingSize = 14,
+  missingWhere = "inside", missingPos = "LEFT", missingX = 6, missingY = 1, missingSize = 14,
   -- The player frame has its own spot (not linked to the party frames).
-  player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
+  player_missingWhere = "above", player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
   missingClickCast = true, missingConsumables = true, consumeRemindMins = 10, targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "ping", dispelAlertFlash = true, dispelAlertGroupOnly = true,

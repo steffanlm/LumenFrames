@@ -95,20 +95,34 @@ end
 function ns.PlaceMissing(btn)
   if not btn.missing then return end
   local db = ns.db
-  local pos, x, y, size
+  local pos, x, y, size, where
   if btn.isRaid then
     pos, x, y, size = db.raidMissingPos, db.raidMissingX, db.raidMissingY, db.raidMissingSize
   else
     local t = ns.TDB and ns.TDB(btn) or db
-    pos, x, y, size = t.missingPos, t.missingX, t.missingY, t.missingSize
+    pos, x, y, size, where = t.missingPos, t.missingX, t.missingY, t.missingSize, t.missingWhere
   end
   pos = pos or "LEFT"
   size = size or db.buffSize or 16
+  where = where or "inside"
+  btn.missingWhere = where
   btn.missing:ClearAllPoints()
   -- Relative to the health bar, not the whole frame: on the player frame
   -- the frame's left edge is under the portrait, which hid the icon.
   local rel = btn.health or btn
-  btn.missing:SetPoint(pos, rel, pos, x or 6, y or 1)
+  -- Outside spots: the nudges start from 0 there (inside defaults are 6 / 1).
+  local ox, oy = (x or 6) - 6, (y or 1) - 1
+  if where == "above" then
+    btn.missing:SetPoint("BOTTOMLEFT", rel, "TOPLEFT", ox, 3 + oy)
+  elseif where == "below" then
+    btn.missing:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", ox + (rel ~= btn and (rel:GetLeft() or 0) - (btn:GetLeft() or 0) or 0), -3 + oy)
+  elseif where == "left" then
+    btn.missing:SetPoint("RIGHT", btn, "LEFT", -3 + ox, oy)
+  elseif where == "right" then
+    btn.missing:SetPoint("LEFT", btn, "RIGHT", 3 + ox, oy)
+  else
+    btn.missing:SetPoint(pos, rel, pos, x or 6, y or 1)
+  end
   btn.missing:SetSize(size, size)
   local top = (btn.overlay or btn):GetFrameLevel() + 6
   btn.missing:SetFrameLevel(top)
@@ -131,7 +145,11 @@ local function MissingIcon(btn, i)
   local size = btn.missing:GetWidth() or ns.db.buffSize
   ic:SetSize(size, size)
   ic:ClearAllPoints()
-  ic:SetPoint("LEFT", MissingIcon(btn, i - 1), "RIGHT", 2, 0)
+  if btn.missingWhere == "left" then
+    ic:SetPoint("RIGHT", MissingIcon(btn, i - 1), "LEFT", -2, 0) -- grow away from the frame
+  else
+    ic:SetPoint("LEFT", MissingIcon(btn, i - 1), "RIGHT", 2, 0)
+  end
   return ic
 end
 

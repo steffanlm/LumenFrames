@@ -138,6 +138,8 @@ local BORDER_STYLES = { { "none", "None" }, { "gold", "Gold (classic)" }, { "sto
 -- Health and mana text settings, the same for every frame. Party frames use
 -- the plain keys, the others "<kind>_<key>" (see ns.TDB in Frames.lua).
 local function Refresh() ns.RestyleAll() ns.RefreshAll() if ns.RefreshOptions then ns.RefreshOptions() end end
+local MISSINGWHERE = { { "inside", "On the frame (pick the spot)" }, { "above", "Above the frame" },
+  { "below", "Below the frame" }, { "left", "Left of the frame" }, { "right", "Right of the frame" } }
 local function Own(pre, e)
   if pre == "" then return e end
   local base = e[2]
@@ -481,7 +483,10 @@ local SECTIONS = {
       { "choice", "partyBuffPos", "Buff position", "style", options = ICONPOS,
         tip = "Below or above needs enough frame spacing (Frame tab) so the icons don't overlap the next frame." },
       H("Missing buff icon (out of combat)"),
-      Own("", { "grid", "missingPos", "Spot on the frame", "style" }),
+      Own("", { "choice", "missingWhere", "Where", "style", options = MISSINGWHERE,
+        tip = "Above or below sits outside the frame, like the threat sign over a nameplate. The nudge sliders still move it." }),
+      Own("", { "grid", "missingPos", "Spot on the frame", "style",
+        enabledIf = function() local v = ns.db["missingWhere"]; if v == nil then v = ns.db.missingWhere end return (v or "inside") == "inside" end }),
       Own("", { "slider", "missingX", "Nudge left / right", "style", min = -150, max = 150, step = 1 }),
       Own("", { "slider", "missingY", "Nudge down / up", "style", min = -80, max = 80, step = 1 }),
       Own("", { "slider", "missingSize", "Size", "style", min = 8, max = 40, step = 1 }),
@@ -553,7 +558,10 @@ local SECTIONS = {
         tip = "Back to the default spot for the position chosen above (clears nudges and the dragged spot)." },
       { "check", "playerAllBuffs", "Show all my buffs, not only ones I cast", "refresh" },
       H("Missing buff icon (out of combat)"),
-      Own("player_", { "grid", "missingPos", "Spot on the frame", "style" }),
+      Own("player_", { "choice", "missingWhere", "Where", "style", options = MISSINGWHERE,
+        tip = "Above or below sits outside the frame, like the threat sign over a nameplate. The nudge sliders still move it." }),
+      Own("player_", { "grid", "missingPos", "Spot on the frame", "style",
+        enabledIf = function() local v = ns.db["player_missingWhere"]; if v == nil then v = ns.db.missingWhere end return (v or "inside") == "inside" end }),
       Own("player_", { "slider", "missingX", "Nudge left / right", "style", min = -150, max = 150, step = 1 }),
       Own("player_", { "slider", "missingY", "Nudge down / up", "style", min = -80, max = 80, step = 1 }),
       Own("player_", { "slider", "missingSize", "Size", "style", min = 8, max = 40, step = 1 }),

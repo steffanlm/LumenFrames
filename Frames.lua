@@ -96,7 +96,7 @@ local NAME_KEYS = { namePos = 1, nameX = 1, nameY = 1, nameSize = 1, levelSize =
   roleIconSize = 1, roleStripe = 1, showDpsIcon = 1, levelBadge = 1, levelBadgeSize = 1,
   levelBadgeX = 1, levelBadgeY = 1, levelBadgeStyle = 1, portraitGoldRing = 1, portraitRingThickness = 1, levelBadgeGridPos = 1, classBadgeGridPos = 1, classBadge = 1, classBadgeSize = 1, classBadgeX = 1, classBadgeY = 1,
   raidIcon = 1, raidIconPos = 1, raidIconGridPos = 1, raidIconSize = 1, raidIconX = 1, raidIconY = 1,
-  missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1,
+  missingWhere = 1, missingPos = 1, missingX = 1, missingY = 1, missingSize = 1, showName = 1,
   showTankIcon = 1, showHealerIcon = 1, roleIconFree = 1, roleIconPos = 1, roleIconX = 1, roleIconY = 1 }
 ns.HEALTH_TEXT_KEYS, ns.MANA_TEXT_KEYS, ns.NAME_KEYS = HEALTH_TEXT_KEYS, MANA_TEXT_KEYS, NAME_KEYS
 local OWN_KINDS = { player = "player_", target = "target_", tot = "tot_", pet = "pet_" }
