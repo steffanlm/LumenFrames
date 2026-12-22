@@ -743,7 +743,7 @@ local SECTIONS = {
     { "slider", "npY", "Nudge down / up", "nameplates", min = -40, max = 40, step = 1 },
     H("Raid markers"),
     { "check", "npMarker", "Show raid markers (skull, X ...) where I choose", "nameplates",
-      tip = "Lumen draws the marker and hides the plate's own one, so it never shows twice. If the threat sign is in the same spot, it moves next to the marker." },
+      tip = "Moves the plate's own marker to the spot you pick, so it never shows twice. Set apart from the threat sign: each has its own position." },
     { "slider", "npMarkerSize", "Marker size", "nameplates", min = 10, max = 48, step = 1,
       enabledIf = function() return ns.db.npMarker end },
     { "choice", "npMarkerPos", "Marker position", "nameplates",

@@ -84,43 +84,66 @@ local function SetMarker(m, idx)
   local col, row = (idx - 1) % 4, math.floor((idx - 1) / 4)
   m:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.25, (row + 1) * 0.25)
 end
--- Threat sign and marker in the same spot: put the sign beside the marker.
-local function PlaceThreatBeside(ov, markerShown)
+-- Blizzard's own marker on the plate. Lumen MOVES it to the chosen spot
+-- (the game still decides which icon, even when that is hidden from addons).
+-- Only when no such frame is found does Lumen draw its own marker.
+local function BlizzMarker(plate)
+  local uf = plate.UnitFrame
+  local f = (uf and (uf.RaidTargetFrame or uf.RaidTargetIcon or uf.raidIcon or uf.RaidIcon))
+    or plate.RaidTargetFrame
+  return f
+end
+local function PlaceBlizzMarker(f, anchor)
   local db = ns.db
-  local share = markerShown and (db.npMarkerPos or "TOP") == db.npPos
-  if share == ov.sharing then return end
-  ov.sharing = share
-  for _, lv in ipairs(LEVELS) do
-    local icon = ov.icons[lv.key]
-    if share then
-      icon:ClearAllPoints()
-      if db.npPos == "LEFT" then
-        icon:SetPoint("RIGHT", ov.marker, "LEFT", -2, 0)
-      else
-        icon:SetPoint("LEFT", ov.marker, "RIGHT", 2, 0)
-      end
+  local pos, x, y = db.npMarkerPos or "TOP", db.npMarkerX or 0, db.npMarkerY or 0
+  f.lumenPlacing = true
+  local ok = pcall(function()
+    f:ClearAllPoints()
+    if pos == "LEFT" then
+      f:SetPoint("RIGHT", anchor, "LEFT", -2 + x, -7 + y)
+    elseif pos == "RIGHT" then
+      f:SetPoint("LEFT", anchor, "RIGHT", 16 + x, -7 + y)
     else
-      StyleIcon(ov, lv)
+      f:SetPoint("BOTTOM", anchor, "TOP", x, 2 + y)
     end
-  end
+    f:SetSize(db.npMarkerSize or 22, db.npMarkerSize or 22)
+    local icon = f.RaidTargetIcon or f.Icon or f.icon
+    if icon and icon.SetAllPoints then icon:ClearAllPoints() icon:SetAllPoints(f) end
+  end)
+  f.lumenPlacing = nil
+  return ok
 end
--- Blizzard's own marker on the plate: faded out while Lumen draws one.
-local function BlizzMarkers(plate)
-  local uf, out = plate.UnitFrame, {}
-  for _, f in ipairs({ uf and uf.RaidTargetFrame, uf and uf.raidIcon, uf and uf.RaidTargetIcon,
-      plate.RaidTargetFrame }) do
-    if f then out[#out + 1] = f end
+local function MoveBlizzMarker(plate)
+  local f = BlizzMarker(plate)
+  if not f then return false end
+  if not f.lumenOrig then
+    local pts = {}
+    pcall(function() for i = 1, f:GetNumPoints() do pts[i] = { f:GetPoint(i) } end end)
+    f.lumenOrig = pts
+    -- Blizzard may anchor it again on its own updates: put it back each time.
+    pcall(hooksecurefunc, f, "SetPoint", function(self)
+      if self.lumenPlacing or not (ns.db and ns.db.npMarker) or not self.lumenPlate then return end
+      PlaceBlizzMarker(self, self.lumenPlate)
+    end)
   end
-  return out
+  f.lumenPlate = plate
+  return PlaceBlizzMarker(f, plate)
 end
-local function ShowBlizzMarker(plate, show)
-  for _, f in ipairs(BlizzMarkers(plate)) do pcall(f.SetAlpha, f, show and 1 or 0) end
+local function RestoreBlizzMarker(plate)
+  local f = BlizzMarker(plate)
+  if not (f and f.lumenOrig and #f.lumenOrig > 0) then return end
+  f.lumenPlacing = true
+  pcall(function()
+    f:ClearAllPoints()
+    for _, pt in ipairs(f.lumenOrig) do f:SetPoint(unpack(pt)) end
+  end)
+  f.lumenPlacing = nil
 end
 
 local function Restyle(ov)
   for _, lv in ipairs(LEVELS) do StyleIcon(ov, lv) end
   StyleMarker(ov)
-  ov.sharing = nil
+
   ov.pulseOn = ns.db.npPulse
   if not ov.pulseOn then ov.pulse:Stop() ov.icons.aggro:SetAlpha(1) end
 end
@@ -165,29 +188,30 @@ local function HideAll(ov)
   ov.pulse:Stop()
 end
 
--- Returns true when Lumen shows a marker on this plate.
+-- Raid marker: move Blizzard's (preferred), or draw Lumen's own.
 local function UpdateMarker(ov, plate, unit)
   if not MarkerOn() then
     ov.marker:Hide()
-    if ov.blizzHidden then ShowBlizzMarker(plate, true) ov.blizzHidden = nil end
-    return false
+    if ov.moved then RestoreBlizzMarker(plate) ov.moved = nil end
+    ov.markerMode = "off"
+    return
+  end
+  if MoveBlizzMarker(plate) then
+    ov.moved = true
+    ov.marker:Hide()
+    ov.markerMode = "moved Blizzard's marker"
+    return
   end
   local idx = GetRaidTargetIndex and GetRaidTargetIndex(unit)
   local r = Readable(idx)
-  if idx ~= nil and r == nil then
-    -- Hidden by the game (secret): leave Blizzard's marker visible instead.
-    ov.marker:Hide()
-    if ov.blizzHidden then ShowBlizzMarker(plate, true) ov.blizzHidden = nil end
-    return false
-  end
-  if not ov.blizzHidden then ShowBlizzMarker(plate, false) ov.blizzHidden = true end
   if type(r) == "number" and r >= 1 and r <= 8 then
     SetMarker(ov.marker, r)
     ov.marker:Show()
-    return true
+    ov.markerMode = "own marker"
+  else
+    ov.marker:Hide()
+    ov.markerMode = (idx ~= nil and r == nil) and "own marker, index hidden" or "own marker, none"
   end
-  ov.marker:Hide()
-  return false
 end
 
 local function UpdateUnit(unit)
@@ -215,7 +239,7 @@ local function UpdateUnit(unit)
     overlays[plate] = ov
   end
   ov.unit = unit
-  PlaceThreatBeside(ov, UpdateMarker(ov, plate, unit))
+  UpdateMarker(ov, plate, unit)
   if not db.npThreat or Readable(UnitCanAttack("player", unit)) == false then
     for _, t in pairs(ov.icons) do t:Hide() end
     ov.pulse:Stop()
@@ -314,6 +338,8 @@ function ns.NameplateDebug()
     P(("%s %s: threat %s, overlay %s, icons shown: %s"):format(tostring(unit), tostring(name),
       st == nil and "none" or (Readable(st) and tostring(st) or "secret"),
       ov and (ov.lastMode or "made") or "not made", #shown > 0 and table.concat(shown, ",") or "none"))
+    P(("  raid marker: %s (Blizzard marker frame %s)"):format(ov and ov.markerMode or "-",
+      BlizzMarker(plate) and "found" or "not found"))
     if ov then
       local ic = ov.icons.aggro
       local function N(f, m) local ok, v = pcall(f[m], f) return ok and Readable(v) end
@@ -382,7 +408,6 @@ function ns.PreviewNameplates()
       local showMarker = MarkerOn() and lv.key == "aggro"
       if showMarker then SetMarker(ov.marker, 8) end
       ov.marker:SetShown(showMarker and true or false)
-      PlaceThreatBeside(ov, showMarker)
       if lv.key == "aggro" and ov.pulseOn and Enabled("aggro") then ov.pulse:Play() else ov.pulse:Stop() end
     end
     mock:Show()
