@@ -11,7 +11,8 @@ local _, ns = ...
 -- "Improved" talents are listed as their own entries so they add their extra type.
 local DISPEL_SPELLS = {
   PRIEST = {
-    { 527,    { Magic = true } },              -- Purify (Holy/Disc)
+    { 527,    { Magic = true } },              -- Purify (Holy/Disc) / Dispel Magic rank 1 (older class kit)
+    { 988,    { Magic = true } },              -- Dispel Magic rank 2 (older class kit)
     { 390632, { Disease = true } },            -- Improved Purify (talent)
     { 213634, { Disease = true } },            -- Purify Disease (Shadow)
     { 528,    { Disease = true } },            -- Cure Disease (older class kit)

@@ -503,6 +503,7 @@ SlashCmdList.LUMENFRAMES = function(msg)
     for t in pairs(ns.dispelTypes) do list[#list + 1] = t end
     table.sort(list)
     ns.Print("You can currently dispel: " .. (#list > 0 and table.concat(list, ", ") or "nothing"))
+    if ns.DispelReport then ns.DispelReport() end
 
   elseif cmd == "class" then
     for _, u in ipairs({ "player", "party1", "party2", "target" }) do

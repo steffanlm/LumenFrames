@@ -69,7 +69,7 @@ end
 -- Pick the best "debuffs I can dispel" filter the client supports.
 local DISPEL_FILTERS = { "HARMFUL|RAID_PLAYER_DISPELLABLE", "HARMFUL|RAID" }
 local dispelFilter
-local function GetDispellable(unit, maxCount)
+local function FilterDispellable(unit, maxCount)
   if dispelFilter then return QueryAuras(unit, dispelFilter, maxCount) or {} end
   for _, filt in ipairs(DISPEL_FILTERS) do
     local list = QueryAuras(unit, filt, maxCount)
@@ -79,6 +79,47 @@ local function GetDispellable(unit, maxCount)
     end
   end
   return {}
+end
+-- The game's filter, plus any debuff whose type we can read and can remove.
+-- (The filter missed Magic debuffs in Zul'Farrak, 2026-12-22.)
+local function GetDispellable(unit, maxCount)
+  local list = FilterDispellable(unit, maxCount)
+  if not next(ns.dispelTypes or {}) then return list end
+  local have = {}
+  for _, a in ipairs(list) do have[a.auraInstanceID] = true end
+  for _, a in ipairs(QueryAuras(unit, "HARMFUL", 40) or {}) do
+    if #list >= (maxCount or 40) then break end
+    local t = Readable(a.dispelName)
+    if t and ns.dispelTypes[t] and not have[a.auraInstanceID] then
+      list[#list + 1] = a
+      have[a.auraInstanceID] = true
+    end
+  end
+  return list
+end
+-- /lumen dispels: every debuff on you and the party, and whether Lumen sees it as dispellable.
+function ns.DispelReport()
+  local P = ns.Print
+  P("Dispel filter in use: " .. tostring(dispelFilter or "not chosen yet"))
+  local units = { "player" }
+  for i = 1, 4 do if UnitExists("party" .. i) then units[#units + 1] = "party" .. i end end
+  local any = false
+  for _, u in ipairs(units) do
+    local inFilter = {}
+    for _, a in ipairs(FilterDispellable(u, 40)) do inFilter[a.auraInstanceID] = true end
+    local mine = {}
+    for _, a in ipairs(GetDispellable(u, 40)) do mine[a.auraInstanceID] = true end
+    local all = QueryAuras(u, "HARMFUL", 40)
+    if all == nil then P(u .. ": debuffs hidden by the game") end
+    for _, a in ipairs(all or {}) do
+      any = true
+      local name, t = Readable(a.name), a.dispelName
+      P(("%s: %s, type %s, game filter %s, Lumen %s"):format(u, tostring(name or "hidden"),
+        t == nil and "none" or (Readable(t) and tostring(t) or "hidden"),
+        inFilter[a.auraInstanceID] and "yes" or "no", mine[a.auraInstanceID] and "dispellable" or "not dispellable"))
+    end
+  end
+  if not any then P("No debuffs on you or the party right now.") end
 end
 
 ---------------------------------------------------------------------------
