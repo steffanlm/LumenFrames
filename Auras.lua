@@ -150,6 +150,40 @@ local function GetDispelCurve()
   return dispelCurve or nil
 end
 
+-- "Can I remove this?" curves for when the type is hidden (in combat): the
+-- game picks the color, Lua never reads the type. border: your types in their
+-- color, everything else red. glow: your types in their color, others invisible.
+local canCurves, canSig = {}, nil
+local function CanDispelCurve(kind)
+  if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
+  local sig = ""
+  for _, name in pairs(DISPEL_ENUM) do if ns.dispelTypes[name] then sig = sig .. name end end
+  if sig ~= canSig then canCurves, canSig = {}, sig end
+  if canCurves[kind] == nil then
+    canCurves[kind] = false
+    local ok, curve = pcall(C_CurveUtil.CreateColorCurve)
+    if ok and curve then
+      if Enum.LuaCurveType and curve.SetType then pcall(curve.SetType, curve, Enum.LuaCurveType.Step) end
+      local other = kind == "border" and CreateColor(1, 0.15, 0.15, 1) or CreateColor(0, 0, 0, 0)
+      pcall(curve.AddPoint, curve, 0, other)
+      for id = 1, 11 do
+        local name = DISPEL_ENUM[id]
+        local c = name and ns.dispelTypes[name] and ns.DISPEL_COLORS[name]
+        pcall(curve.AddPoint, curve, id, c and CreateColor(c[1], c[2], c[3], 1) or other)
+      end
+      canCurves[kind] = curve
+    end
+  end
+  return canCurves[kind] or nil
+end
+-- setter(r, g, b, a) with the game's answer; false when it can't tell.
+local function ApplyCanDispel(unit, aura, kind, setter)
+  local curve = CanDispelCurve(kind)
+  if not (curve and C_UnitAuras.GetAuraDispelTypeColor) then return false end
+  local ok, color = pcall(C_UnitAuras.GetAuraDispelTypeColor, unit, aura.auraInstanceID, curve)
+  return ok and color and pcall(function() setter(color:GetRGBA()) end) and true or false
+end
+
 -- Applies the dispel color of an aura to a texture-like object (SetVertexColor)
 -- or a backdrop border (SetBackdropBorderColor via setter).
 local function ApplyDispelColor(unit, aura, setter)
@@ -214,10 +248,14 @@ local function DispelOn(btn, color, icon)
   DispelWidgets(btn)
   local ta = db.dispelTintAlpha or 0.4
   local di = btn.dispelIcon
-  color(function(r, g, b)
-    btn.dispelGlow:SetBackdropBorderColor(r, g, b, 1)
-    btn.dispelTint:SetVertexColor(r, g, b, ta)
-    di.border:SetVertexColor(r, g, b, 1)
+  -- a: 1, or the game's hidden answer (0 = not yours to remove).
+  color(function(r, g, b, a)
+    a = a or 1
+    btn.dispelGlow:SetBackdropBorderColor(r, g, b, a)
+    btn.dispelTint:SetVertexColor(r, g, b, a)
+    btn.dispelTint:SetAlpha(ta)
+    di.border:SetVertexColor(r, g, b, a)
+    di.tex:SetVertexColor(1, 1, 1, a)
   end)
   btn.dispelGlow:Show()
   btn.dispelTint:SetShown(ta > 0)
@@ -546,6 +584,7 @@ function ns.UpdateAuras(btn)
   local dispellable = GetDispellable(unit, onlyDisp and math.max(maxDebuffs, 1) or 40)
   local shown = 0
   local firstDispellable
+  local ccMaybe -- crowd control whose type is hidden: maybe yours to remove
 
   if onlyDisp then
     local seen = {}
@@ -566,7 +605,14 @@ function ns.UpdateAuras(btn)
         local icon = btn.debuffs[shown]
         if not icon then break end
         ShowAura(icon, unit, aura)
-        icon:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+        -- Type hidden (combat): the game colors it blue etc. if you can remove
+        -- it (Hex in Zul'Farrak is Magic), red if not.
+        if Readable(aura.dispelName) ~= nil
+          or not ApplyCanDispel(unit, aura, "border", function(r, g, b, a) icon:SetBackdropBorderColor(r, g, b, a) end) then
+          icon:SetBackdropBorderColor(1, 0.15, 0.15, 1)
+        elseif not ccMaybe then
+          ccMaybe = aura
+        end
       end
     end
   else
@@ -596,6 +642,11 @@ function ns.UpdateAuras(btn)
   -- Frame-wide dispel highlight
   if db.dispelBorder and firstDispellable then
     DispelOn(btn, function(set) ApplyDispelColor(unit, firstDispellable, set) end, firstDispellable.icon)
+  elseif db.dispelBorder and ccMaybe then
+    -- Shown only if the game says you can remove it (invisible otherwise).
+    DispelOn(btn, function(set)
+      if not ApplyCanDispel(unit, ccMaybe, "glow", set) then set(0, 0, 0, 0) end
+    end, ccMaybe.icon)
   else
     DispelOff(btn)
   end
