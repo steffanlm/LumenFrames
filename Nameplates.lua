@@ -87,30 +87,90 @@ end
 -- Blizzard's own marker on the plate. Lumen MOVES it to the chosen spot
 -- (the game still decides which icon, even when that is hidden from addons).
 -- Only when no such frame is found does Lumen draw its own marker.
-local function BlizzMarker(plate)
+local function IsRaidIconTexture(r)
+  if not (r and r.GetObjectType and r:GetObjectType() == "Texture") then return false end
+  local ok, tex = pcall(r.GetTexture, r)
+  if ok and type(tex) == "string" and tex:lower():find("raidtarget") then return true end
+  if ok and tex == 137009 then return true end -- UI-RaidTargetingIcons
+  local ok2, atlas = pcall(r.GetAtlas, r)
+  return ok2 and type(atlas) == "string" and atlas:lower():find("raidtarget") and true or false
+end
+-- Finds the marker frame on Blizzard's plate: by name first, then by any
+-- field with "raid" in its key, then by a texture showing the raid icons.
+local function FindMarker(plate)
   local uf = plate.UnitFrame
   local f = (uf and (uf.RaidTargetFrame or uf.RaidTargetIcon or uf.raidIcon or uf.RaidIcon))
     or plate.RaidTargetFrame
-  return f
+  if f then return f, "named field" end
+  for _, owner in ipairs({ uf or false, plate }) do
+    if owner then
+      for k, v in pairs(owner) do
+        if type(k) == "string" and k:lower():find("raid") and type(v) == "table" and v.SetPoint then
+          return v, "field " .. k
+        end
+      end
+    end
+  end
+  local function Scan(frame, depth)
+    if depth > 3 then return nil end
+    local ok, regions = pcall(function() return { frame:GetRegions() } end)
+    if ok then for _, r in ipairs(regions) do if IsRaidIconTexture(r) then return r end end end
+    local ok2, kids = pcall(function() return { frame:GetChildren() } end)
+    if ok2 then
+      for _, c in ipairs(kids) do
+        local hit = Scan(c, depth + 1)
+        if hit then return hit end
+      end
+    end
+  end
+  local hit = Scan(plate, 0)
+  if hit then
+    -- Move its parent frame when that only holds the icon.
+    local parent = hit:GetParent()
+    if parent and parent ~= plate and parent ~= uf and parent.GetNumRegions and parent:GetNumRegions() == 1 then
+      return parent, "icon texture's frame"
+    end
+    return hit, "icon texture"
+  end
+  return nil, "not found"
+end
+local function BlizzMarker(plate)
+  if plate.lumenMarker == nil then
+    local f, how = FindMarker(plate)
+    plate.lumenMarkerHow = how
+    -- Only remember a hit: the texture may not exist yet on a fresh plate.
+    if f then plate.lumenMarker = f end
+    return f
+  end
+  return plate.lumenMarker
+end
+-- The name text on Blizzard's plate: "above the name" anchors to it, since
+-- the plate frame itself is taller than what you see (its top isn't the name).
+local function PlateName(plate)
+  local uf = plate.UnitFrame
+  return uf and (uf.name or uf.Name or (uf.NameContainer and uf.NameContainer.Name))
 end
 local function PlaceBlizzMarker(f, anchor)
   local db = ns.db
   local pos, x, y = db.npMarkerPos or "TOP", db.npMarkerX or 0, db.npMarkerY or 0
   f.lumenPlacing = true
-  local ok = pcall(function()
+  local ok, err = pcall(function()
     f:ClearAllPoints()
     if pos == "LEFT" then
       f:SetPoint("RIGHT", anchor, "LEFT", -2 + x, -7 + y)
     elseif pos == "RIGHT" then
       f:SetPoint("LEFT", anchor, "RIGHT", 16 + x, -7 + y)
     else
-      f:SetPoint("BOTTOM", anchor, "TOP", x, 2 + y)
+      local name = PlateName(anchor)
+      f:SetPoint("BOTTOM", name or anchor, "TOP", x, 2 + y)
+      f.lumenAbove = name and "name" or "plate"
     end
     f:SetSize(db.npMarkerSize or 22, db.npMarkerSize or 22)
-    local icon = f.RaidTargetIcon or f.Icon or f.icon
+    local icon = f.GetObjectType and f:GetObjectType() ~= "Texture" and (f.RaidTargetIcon or f.Icon or f.icon)
     if icon and icon.SetAllPoints then icon:ClearAllPoints() icon:SetAllPoints(f) end
   end)
   f.lumenPlacing = nil
+  if not ok then ns.npMarkerError = err end
   return ok
 end
 local function MoveBlizzMarker(plate)
@@ -123,6 +183,7 @@ local function MoveBlizzMarker(plate)
     -- Blizzard may anchor it again on its own updates: put it back each time.
     pcall(hooksecurefunc, f, "SetPoint", function(self)
       if self.lumenPlacing or not (ns.db and ns.db.npMarker) or not self.lumenPlate then return end
+      self.lumenFixes = (self.lumenFixes or 0) + 1
       PlaceBlizzMarker(self, self.lumenPlate)
     end)
   end
@@ -338,8 +399,11 @@ function ns.NameplateDebug()
     P(("%s %s: threat %s, overlay %s, icons shown: %s"):format(tostring(unit), tostring(name),
       st == nil and "none" or (Readable(st) and tostring(st) or "secret"),
       ov and (ov.lastMode or "made") or "not made", #shown > 0 and table.concat(shown, ",") or "none"))
-    P(("  raid marker: %s (Blizzard marker frame %s)"):format(ov and ov.markerMode or "-",
-      BlizzMarker(plate) and "found" or "not found"))
+    local bm = BlizzMarker(plate)
+    P(("  raid marker: %s (Blizzard marker frame %s, above = %s, put back %d times, name text %s)"):format(
+      ov and ov.markerMode or "-", bm and "found" or "not found", bm and tostring(bm.lumenAbove) or "-",
+      bm and bm.lumenFixes or 0, PlateName(plate) and "found" or "not found"))
+    P("  marker found via: " .. tostring(plate.lumenMarkerHow) .. (ns.npMarkerError and (", last error: " .. tostring(ns.npMarkerError):sub(1, 120)) or ""))
     if ov then
       local ic = ov.icons.aggro
       local function N(f, m) local ok, v = pcall(f[m], f) return ok and Readable(v) end
