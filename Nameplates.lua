@@ -41,6 +41,22 @@ local function Enabled(key)
   return db.npThreat and db["npShow_" .. key]
 end
 
+-- The name text on Blizzard's plate: "above the name" anchors to it, since
+-- the plate frame itself is taller than what you see (its top isn't the name).
+local function PlateName(plate)
+  local uf = plate.UnitFrame
+  return uf and (uf.name or uf.Name or (uf.NameContainer and uf.NameContainer.Name))
+end
+-- Marker and threat sign both "above the name": side by side, marker on the
+-- left, both touching the middle of the name.
+local function BothTop()
+  local db = ns.db
+  return db.npMarker and (db.npMarkerPos or "TOP") == "TOP" and db.npThreat and db.npPos == "TOP"
+end
+local function TopAnchor(ov)
+  return ov.nameFS or (ov.plate and PlateName(ov.plate)) or ov
+end
+
 local function StyleIcon(ov, lv)
   local db, icon = ns.db, ov.icons[lv.key]
   local c = db["npColor_" .. lv.key]
@@ -56,7 +72,10 @@ local function StyleIcon(ov, lv)
   if pos == "LEFT" then
     icon:SetPoint("RIGHT", ov, "LEFT", -2 + x, side)
   elseif pos == "TOP" then
-    icon:SetPoint("BOTTOM", ov, "TOP", x, 2 + y)
+    local a = TopAnchor(ov)
+    if not pcall(icon.SetPoint, icon, BothTop() and "BOTTOMLEFT" or "BOTTOM", a, "TOP", (BothTop() and 2 or 0) + x, 2 + y) then
+      icon:SetPoint("BOTTOM", ov, "TOP", x, 2 + y)
+    end
   else
     icon:SetPoint("LEFT", ov, "RIGHT", 16 + x, side) -- clears the level badge
   end
@@ -77,7 +96,7 @@ local function StyleMarker(ov)
   elseif pos == "RIGHT" then
     m:SetPoint("LEFT", ov, "RIGHT", 16 + x, side)
   else
-    m:SetPoint("BOTTOM", ov, "TOP", x, 2 + y)
+    m:SetPoint(BothTop() and "BOTTOMRIGHT" or "BOTTOM", TopAnchor(ov), "TOP", (BothTop() and -2 or 0) + x, 2 + y)
   end
 end
 local function SetMarker(m, idx)
@@ -144,12 +163,6 @@ local function BlizzMarker(plate)
   end
   return plate.lumenMarker
 end
--- The name text on Blizzard's plate: "above the name" anchors to it, since
--- the plate frame itself is taller than what you see (its top isn't the name).
-local function PlateName(plate)
-  local uf = plate.UnitFrame
-  return uf and (uf.name or uf.Name or (uf.NameContainer and uf.NameContainer.Name))
-end
 local function PlaceBlizzMarker(f, anchor)
   local db = ns.db
   local pos, x, y = db.npMarkerPos or "TOP", db.npMarkerX or 0, db.npMarkerY or 0
@@ -162,7 +175,7 @@ local function PlaceBlizzMarker(f, anchor)
       f:SetPoint("LEFT", anchor, "RIGHT", 16 + x, -7 + y)
     else
       local name = PlateName(anchor)
-      f:SetPoint("BOTTOM", name or anchor, "TOP", x, 2 + y)
+      f:SetPoint(BothTop() and "BOTTOMRIGHT" or "BOTTOM", name or anchor, "TOP", (BothTop() and -2 or 0) + x, 2 + y)
       f.lumenAbove = name and "name" or "plate"
     end
     f:SetSize(db.npMarkerSize or 22, db.npMarkerSize or 22)
@@ -211,6 +224,7 @@ end
 
 local function CreateOverlay(parent, anchor)
   local ov = CreateFrame("Frame", nil, parent)
+  ov.plate = anchor
   ov:SetAllPoints(anchor)
   ov:SetFrameLevel((anchor.GetFrameLevel and anchor:GetFrameLevel() or 1) + 30) -- above the level badge
   -- Blizzard fades or hides the plate base while drawing its own unit frame
@@ -454,6 +468,7 @@ function ns.PreviewNameplates()
       name:SetText(MOCK_TEXT[lv.key])
       bar.ov = CreateOverlay(bar, bar)
       bar.ov.isMock = true
+      bar.ov.nameFS = name
       Restyle(bar.ov)
       bar.level = lv
       mock.plates[i] = bar
