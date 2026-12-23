@@ -84,8 +84,10 @@ local function ShowBindingTooltip(btn)
       local ok, usable = pcall(C_Spell.IsSpellUsable, e[2])
       if ok and ns.Readable(usable) == false then r, g, b = 0.55, 0.55, 0.55 end
     end
-    local lr, _, lrow = ns.LevelRank and ns.LevelRank(e[2], unit)
-    if lr then
+    -- (not "a and f()": that keeps only f's first value)
+    local lr, lrow
+    if ns.LevelRank then lr, _, lrow = ns.LevelRank(e[2], unit) end
+    if lr and lrow then
       label = label .. " |cffffd100rank for level " .. lrow[2] .. " (target lvl " .. tostring(ns.Readable(UnitLevel(unit))) .. ")|r"
     elseif db.rankTooltip ~= false and ns.BestRank then
       local best, need, list = ns.BestRank(e[2], unit)
