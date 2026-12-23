@@ -84,7 +84,10 @@ local function ShowBindingTooltip(btn)
       local ok, usable = pcall(C_Spell.IsSpellUsable, e[2])
       if ok and ns.Readable(usable) == false then r, g, b = 0.55, 0.55, 0.55 end
     end
-    if db.rankTooltip ~= false and ns.BestRank then
+    local lr, _, lrow = ns.LevelRank and ns.LevelRank(e[2], unit)
+    if lr then
+      label = label .. " |cffffd100rank for level " .. lrow[2] .. " (target lvl " .. tostring(ns.Readable(UnitLevel(unit))) .. ")|r"
+    elseif db.rankTooltip ~= false and ns.BestRank then
       local best, need, list = ns.BestRank(e[2], unit)
       if list and InCombatLockdown() then
         label = label .. " |cff8a8a8a(in combat: top rank)|r"
@@ -176,6 +179,23 @@ local RANK_IDS = {
 }
 local Readable = function(v) if ns.Readable then return ns.Readable(v) end return v end
 
+-- Buffs and HoTs: the game refuses a rank whose level is more than 10 above
+-- the target's ("lvl 39 can't get Renew rank 8"). { id, level learned }.
+local LEVEL_RANKS = {
+  ["Renew"] = { {139,8},{6074,14},{6075,20},{6076,26},{6077,32},{6078,38},{10927,44},{10928,50},{10929,56},{25315,60} },
+  ["Power Word: Shield"] = { {17,6},{592,12},{600,18},{3747,24},{6065,30},{6066,36},{10898,42},{10899,48},{10900,54},{10901,60} },
+  ["Power Word: Fortitude"] = { {1243,1},{1244,12},{1245,24},{2791,36},{10937,48},{10938,60} },
+  ["Divine Spirit"] = { {14752,30},{14818,40},{14819,50},{27841,60} },
+  ["Shadow Protection"] = { {976,30},{10957,42},{10958,56} },
+  ["Rejuvenation"] = { {774,4},{1058,10},{1430,16},{2090,22},{2091,28},{3627,34},{8910,40},{9839,46},{9840,52},{9841,58},{25299,60} },
+  ["Mark of the Wild"] = { {1126,1},{5232,10},{6756,20},{5234,30},{8907,40},{9884,50},{9885,60} },
+  ["Thorns"] = { {467,6},{782,14},{1075,24},{8914,34},{9756,44},{9910,54} },
+  ["Arcane Intellect"] = { {1459,1},{1460,14},{1461,28},{10156,42},{10157,56} },
+  ["Blessing of Might"] = { {19740,4},{19834,12},{19835,22},{19836,32},{19837,42},{19838,52},{25291,60} },
+  ["Blessing of Wisdom"] = { {19742,14},{19850,24},{19852,34},{19853,44},{19854,54},{25290,60} },
+}
+ns.LEVEL_RANKS = LEVEL_RANKS
+
 local function SpellName(id)
   if C_Spell and C_Spell.GetSpellName then
     local ok, n = pcall(C_Spell.GetSpellName, id)
@@ -256,6 +276,36 @@ for _, e in ipairs({ "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL
   pcall(rankEv.RegisterEvent, rankEv, e)
 end
 
+-- Highest known rank of a buff / HoT the unit's level allows (nil = any rank,
+-- or no rank table). Second value: true when it had to go below your top rank.
+local function LevelRank(base, unit)
+  local list = LEVEL_RANKS[base]
+  if not list or not unit or not UnitExists(unit) then return end
+  local lvl = Readable(UnitLevel(unit))
+  if type(lvl) ~= "number" or lvl <= 0 then return end -- hidden or "??"
+  local function Scan(known)
+    local best, top, n
+    n = 0
+    for _, r in ipairs(list) do
+      if known(r) then
+        top, n = r[1], n + 1
+        if r[2] <= lvl + 10 then best = r end
+      end
+    end
+    return best, top, n
+  end
+  local best, top, n = Scan(function(r) return IsKnownId(r[1]) end)
+  if n <= 1 then
+    -- Client that only reports your top rank as known: assume every rank up
+    -- to your level is trained (the trainer teaches them in order).
+    local me = Readable(UnitLevel("player")) or 0
+    best, top = Scan(function(r) return r[2] <= me end)
+  end
+  if not best or best[1] == top then return end -- top rank is fine: cast as bound
+  return best[1], true, best
+end
+ns.LevelRank = LevelRank
+
 -- What the unit needs, or nil when the game hides it.
 local function Need(unit)
   if not unit or not UnitExists(unit) then return end
@@ -284,7 +334,9 @@ end
 
 local ranked = setmetatable({}, { __mode = "k" }) -- buttons with a rank picked
 ResetRanks = function(btn)
-  for _, a in ipairs(btn.lumenRankAttrs or {}) do btn:SetAttribute(a[1], a[2]) end
+  local unit = btn.unit or btn:GetAttribute("unit")
+  -- Buffs and HoTs keep the rank the player's level allows (that stays true in combat).
+  for _, a in ipairs(btn.lumenRankAttrs or {}) do btn:SetAttribute(a[1], LevelRank(a[2], unit) or a[2]) end
   btn.lumenRankOn = nil
   ranked[btn] = nil
 end
@@ -329,7 +381,7 @@ PickRanks = function(btn)
   local unit = btn.unit or btn:GetAttribute("unit")
   for _, a in ipairs(btn.lumenRankAttrs) do
     local r = ns.BestRank(a[2], unit)
-    local want = r and r.id or a[2]
+    local want = r and r.id or LevelRank(a[2], unit) or a[2]
     if btn:GetAttribute(a[1]) ~= want then btn:SetAttribute(a[1], want) end
   end
   btn.lumenRankOn = true
@@ -372,13 +424,13 @@ local function ApplyTo(btn)
       elseif prefix then
         Set(btn, prefix .. "type" .. n, macro and "macro" or "spell")
         Set(btn, prefix .. (macro and "macrotext" or "spell") .. n, macro or spell)
-        if not macro and RanksOf(spell) then rankAttrs[#rankAttrs + 1] = { prefix .. "spell" .. n, spell } end
+        if not macro and (RanksOf(spell) or LEVEL_RANKS[spell]) then rankAttrs[#rankAttrs + 1] = { prefix .. "spell" .. n, spell } end
       elseif keys < MAX_KEYS then
         keys = keys + 1
         Set(btn, "lumen-key" .. keys, b.key)
         Set(btn, "*type-LumenKey" .. keys, macro and "macro" or "spell")
         Set(btn, (macro and "*macrotext-LumenKey" or "*spell-LumenKey") .. keys, macro or spell)
-        if not macro and RanksOf(spell) then rankAttrs[#rankAttrs + 1] = { "*spell-LumenKey" .. keys, spell } end
+        if not macro and (RanksOf(spell) or LEVEL_RANKS[spell]) then rankAttrs[#rankAttrs + 1] = { "*spell-LumenKey" .. keys, spell } end
       end
     end
   end
@@ -424,7 +476,25 @@ local function ApplyTo(btn)
   end
 end
 
-local function AllButtons()
+local AllButtons
+-- Every 2 s out of combat: buff / HoT ranks follow each frame's player level
+-- (party changes, level ups), so they're right before a pull, not only on hover.
+C_Timer.NewTicker(2, function()
+  if InCombatLockdown() or not ns.db or not AllButtons then return end
+  for _, btn in ipairs(AllButtons()) do
+    if btn.lumenRankAttrs and #btn.lumenRankAttrs > 0 and btn ~= ns.hoverBtn then
+      local unit = btn.unit or btn:GetAttribute("unit")
+      for _, a in ipairs(btn.lumenRankAttrs) do
+        if LEVEL_RANKS[a[2]] then
+          local want = LevelRank(a[2], unit) or a[2]
+          if btn:GetAttribute(a[1]) ~= want then btn:SetAttribute(a[1], want) end
+        end
+      end
+    end
+  end
+end)
+
+AllButtons = function()
   local list = {}
   if ns.playerPlate then list[#list + 1] = ns.playerPlate end
   for _, f in ipairs(ns.extraFrames or {}) do list[#list + 1] = f end
