@@ -433,8 +433,12 @@ local SECTIONS = {
       H("Sleeping bag"),
       { "check", "sleepTimer", "Show how long I've been in my sleeping bag", "playtime",
       tip = "A line in the play time box while you lie in the bag (a buff with \"sleep\", \"bedroll\" or \"camp\" in its name). Without such a buff it shows \"Resting\" and the time since your Zzz came on (inn, city or bag). Shows even with the play time turned off. /lumen sleep lists your buffs to pick the bag one." },
-      { "check", "sleepRemind", "Remind me when the sleeping bag buff runs out", "refresh",
+      { "check", "sleepRemind", "Remind me when the sleeping bag buff (Well-Rested) runs out", "refresh",
         tip = "Only when it runs out by itself, not when you get up early. Shows a button that uses your sleeping bag again (if it's in your bags). Right-click it to dismiss." },
+      { "check", "sleepWarn", "Also warn before it runs out", "refresh",
+        enabledIf = function() return ns.db.sleepRemind ~= false end },
+      { "slider", "sleepWarnMins", "Warn this many minutes before", "refresh", min = 1, max = 30, step = 1,
+        enabledIf = function() return ns.db.sleepRemind ~= false and ns.db.sleepWarn ~= false end },
     } },
     { "Low mana", {
       { "check", "lowMana", "Warn when mana gets low", "refresh" },

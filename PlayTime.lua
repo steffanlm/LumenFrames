@@ -500,39 +500,54 @@ end)
 rem:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
   GameTooltip:SetText("Sleeping bag")
-  GameTooltip:AddLine("Your sleeping bag buff ran out. Using the bag again could be worth it.", 1, 1, 1, true)
+  GameTooltip:AddLine(self.kind == "warn" and "Your Well-Rested buff runs out soon. Using the bag again tops it up." or "Your sleeping bag buff ran out. Using the bag again could be worth it.", 1, 1, 1, true)
   GameTooltip:AddLine(self.itemName and "Left-click: use it. Right-click: dismiss." or "Click to dismiss.", 0.7, 0.7, 0.7, true)
   GameTooltip:Show()
 end)
 rem:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-local function ShowReminder()
-  if InCombatLockdown() then ns.AfterCombat("sleep reminder", ShowReminder) return end
+-- left = seconds still on the buff (an early warning), nil = it ran out.
+local function ShowReminder(left)
+  if InCombatLockdown() then ns.AfterCombat("sleep reminder", function() ShowReminder(left) end) return end
   local name = FindBagItem()
   rem.itemName = name
+  rem.kind = left and "warn" or "out"
+  local head = left and ("|cffffd100Sleeping bag: %d min left|r"):format(math.max(1, math.floor(left / 60 + 0.5)))
+    or "|cff9fd0ffSleeping bag ran out|r"
   if name then
     rem:SetAttribute("type1", "item")
     rem:SetAttribute("item1", name)
     rem:SetAttribute("type2", nil)
-    rem.text:SetText("|cff9fd0ffSleeping bag ran out|r - click to use it again")
+    rem.text:SetText(head .. " - click to use it again")
   else
     rem:SetAttribute("type1", nil)
     rem:SetAttribute("item1", nil)
-    rem.text:SetText("|cff9fd0ffSleeping bag ran out|r - using it again could help")
+    rem.text:SetText(head .. " - using it again could help")
   end
   rem:SetWidth(math.max(200, (rem.text:GetStringWidth() or 200) + 20))
   rem:Show()
-  ns.Print("Your sleeping bag buff ran out. Using the sleeping bag again could be worth it.")
+  ns.Print(left and ("Your sleeping bag buff (Well-Rested) runs out in %d minutes."):format(math.max(1, math.floor(left / 60 + 0.5)))
+    or "Your sleeping bag buff ran out. Using the sleeping bag again could be worth it.")
   if PlaySound and SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3 then pcall(PlaySound, SOUNDKIT.ALARM_CLOCK_WARNING_3, "Master") end
 end
 
 local lastSeen -- { name, exp } of the sleeping bag buff while it's on
+local warnedFor  -- the end time we already warned about
 function ns.CheckSleepRunOut(a)
   local db = ns.db
   if a then
     local exp = ns.Readable(a.expirationTime)
-    lastSeen = { exp = (type(exp) == "number" and exp > 0) and exp or nil }
-    if rem:IsShown() and not InCombatLockdown() then rem:Hide() end -- back in the bag
+    exp = (type(exp) == "number" and exp > 0) and exp or nil
+    lastSeen = { exp = exp }
+    local warnAt = (db.sleepWarnMins or 10) * 60
+    local left = exp and (exp - GetTime())
+    if left and left > 0 and left <= warnAt and db.sleepRemind ~= false and db.sleepWarn ~= false
+      and not (warnedFor and math.abs(warnedFor - exp) < 5) then
+      warnedFor = exp
+      ShowReminder(left)
+    elseif rem:IsShown() and not InCombatLockdown() and (rem.kind ~= "warn" or not left or left > warnAt) then
+      rem:Hide() -- back in the bag, or the bag was used again
+    end
     return
   end
   if not lastSeen then return end
