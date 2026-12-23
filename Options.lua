@@ -1021,7 +1021,7 @@ local SECTIONS = {
     { "check", "manaBreakHideHidden", "Hide that line when the game hides mana (in combat)", "refresh",
       tip = "Instead of 'hidden in combat', the line just goes away until the numbers can be read again.",
       enabledIf = function() return ns.db.manaBreakGroupLine ~= false end },
-    { "check", "manaBreakRegen", "Show your mana regen per 5 seconds (MP5 and spirit)", "refresh",
+    { "check", "manaBreakRegen", "Show your mana regen per 5 seconds", "refresh",
       tip = "Your own regen from the game's numbers. MP5 = what keeps ticking while you cast (gear MP5, plus talents like Meditation). Spirit = the extra you get outside the 5-second rule. The first number is what you regenerate right now." },
     { "slider", "manaBreakSize", "Text size", "refresh", min = 8, max = 20, step = 1 },
     { "button", nil, "Put the mana box back in the middle", fn = function()

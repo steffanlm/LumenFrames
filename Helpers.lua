@@ -851,22 +851,18 @@ mbEv:SetScript("OnUpdate", function(_, dt)
       base, casting, stale = mb.lastRegen[1], mb.lastRegen[2], true
     end
     if type(base) == "number" and type(casting) == "number" then
-      local mp5 = casting * 5
-      local spirit = math.max(0, base - casting) * 5
-      local now = (left > 0) and mp5 or (base * 5)
+      -- One line: the rate you get now, and the other one in brackets.
       local R = function(v) return math.floor(v + 0.5) end
-      l3:SetText(("Mana/5s: now |cff7fd4ff%d|r  casting |cffffd100%d|r  not casting |cff40ff40%d|r\n|cff8a8a8a(MP5 %d + spirit %d)%s|r"):format(
-        R(now), R(mp5), R(base * 5), R(mp5), R(spirit), stale and "  last known" or ""))
-      regenShown = true
-      -- Line 2 with numbers too: the rate you get right now.
+      local mp5, full = R(casting * 5), R(base * 5)
       if left > 0 then
-        l2:SetText(("5s rule: |cffffd100%.1f|r  |cff8a8a8a(casting %d/5s)|r"):format(left, R(mp5)))
+        l2:SetText(("5s rule |cffffd100%.1f|r   |cff7fd4ff%d/5s|r  |cff8a8a8a(%d after)|r"):format(left, mp5, full))
       else
-        l2:SetText(("|cff40ff40Regenerating %d/5s|r"):format(R(base * 5)))
+        l2:SetText(("|cff40ff40Regenerating %d/5s|r  |cff8a8a8a(%d while casting)|r"):format(full, mp5))
       end
     end
   end
-  l3:SetShown(regenShown)
+  l3:Hide() -- (was a second line repeating the same numbers)
+  regenShown = false
   local w = math.max(showGroup and l1:GetStringWidth() or 0, l2:GetStringWidth() or 0, regenShown and l3:GetStringWidth() or 0)
   local h = (showGroup and ((l1:GetStringHeight() or 12) + 3) or 0) + (l2:GetStringHeight() or 12) + 10
   if regenShown then h = h + (l3:GetStringHeight() or 12) + 3 end
