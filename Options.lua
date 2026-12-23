@@ -432,7 +432,7 @@ local SECTIONS = {
       { "choice", "playTimeFont", "Play time font", "playtime", options = ns.FLIGHT_FONTS },
       H("Sleeping bag"),
       { "check", "sleepTimer", "Show how long I've been in my sleeping bag", "playtime",
-      tip = "A line in the play time box while you lie in the bag (a buff with \"sleep\", \"bedroll\" or \"camp\" in its name). Shows even with the play time turned off. Not showing? Type /lumen sleep while in the bag to pick the buff." },
+      tip = "A line in the play time box while you lie in the bag (a buff with \"sleep\", \"bedroll\" or \"camp\" in its name). Without such a buff it shows \"Resting\" and the time since your Zzz came on (inn, city or bag). Shows even with the play time turned off. /lumen sleep lists your buffs to pick the bag one." },
       { "check", "sleepRemind", "Remind me when the sleeping bag buff runs out", "refresh",
         tip = "Only when it runs out by itself, not when you get up early. Shows a button that uses your sleeping bag again (if it's in your bags). Right-click it to dismiss." },
     } },

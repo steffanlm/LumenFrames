@@ -32,6 +32,7 @@ local LINES = { line1, line2, line3, line4 }
 -- time counts from when that buff went on (survives /reload when the game
 -- tells us its start), else from when Lumen first saw it.
 local sleepStart -- GetTime() base, nil when not in the bag
+local sleepKind  -- "bag" (buff seen) or "rest" (resting, Zzz)
 local SLEEP_WORDS = { "sleep", "bedroll", "bed roll", "camp" }
 local function SleepAura()
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
@@ -43,6 +44,7 @@ local function SleepAura()
     if type(name) == "string" then
       if picked and name == picked then return a end
       local low = name:lower()
+      if low == "resting" then return a end -- Forever's sleeping bag buff (not "Well-Rested")
       for _, w in ipairs(SLEEP_WORDS) do
         if low:find(w, 1, true) then return a end
       end
@@ -144,15 +146,22 @@ counter:SetScript("OnUpdate", function(_, dt)
   -- Sleeping bag: start / stop the line when the buff comes or goes.
   local db = ns.db
   local a = SleepAura()
+  -- No buff we recognise: lying in the bag still makes you rest (Zzz), so
+  -- count the resting time instead (on Forever the bag shows no matching buff).
+  local resting = not a and IsResting and IsResting()
   if db.sleepTimer ~= false then
     local was = sleepStart ~= nil
     if a then
-      if not sleepStart then
+      if not sleepStart or sleepKind ~= "bag" then
         local dur, exp = ns.Readable(a.duration), ns.Readable(a.expirationTime)
-        sleepStart = (dur and exp and dur > 0 and exp > 0) and (exp - dur) or GetTime()
+        sleepStart = (dur and exp and dur > 0 and exp > 0) and (exp - dur) or (sleepStart or GetTime())
       end
+      sleepKind = "bag"
+    elseif resting then
+      if not sleepStart then sleepStart = GetTime() end
+      sleepKind = "rest"
     else
-      sleepStart = nil
+      sleepStart, sleepKind = nil, nil
     end
     if was ~= (sleepStart ~= nil) then Place() end
   elseif sleepStart then
@@ -160,7 +169,9 @@ counter:SetScript("OnUpdate", function(_, dt)
     Place()
   end
   if ns.CheckSleepRunOut then ns.CheckSleepRunOut(a) end
-  if sleepStart then line4:SetText("|cff9fd0ffSleeping bag  " .. HMS(GetTime() - sleepStart) .. "|r") end
+  if sleepStart then
+    line4:SetText("|cff9fd0ff" .. (sleepKind == "bag" and "Sleeping bag" or "Resting") .. "  " .. HMS(GetTime() - sleepStart) .. "|r")
+  end
   if f:IsShown() then
     line1:SetText("Session  " .. HMS(time() - (session or time())))
     line2:SetText("Today  " .. HMS(ns.db.playTodaySecs or 0))
