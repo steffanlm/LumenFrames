@@ -539,6 +539,8 @@ SlashCmdList.LUMENFRAMES = function(msg)
     if ns.DebugBoats then ns.DebugBoats() end
   elseif cmd == "hots" then
     if ns.DebugHots then ns.DebugHots() end
+  elseif cmd == "sleep" then
+    if ns.SleepPick then ns.SleepPick(rest) end
   elseif cmd == "dots" then
     if ns.DebuffTracker then ns.DebuffTracker.Debug() end
   elseif cmd == "buffs" then

@@ -32,14 +32,16 @@ local LINES = { line1, line2, line3, line4 }
 -- time counts from when that buff went on (survives /reload when the game
 -- tells us its start), else from when Lumen first saw it.
 local sleepStart -- GetTime() base, nil when not in the bag
-local SLEEP_WORDS = { "sleep", "bedroll" }
+local SLEEP_WORDS = { "sleep", "bedroll", "bed roll", "camp" }
 local function SleepAura()
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+  local picked = ns.db and ns.db.sleepBuff -- chosen with /lumen sleep
   for i = 1, 40 do
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
     if not ok or not a then return end
     local name = ns.Readable(a.name)
     if type(name) == "string" then
+      if picked and name == picked then return a end
       local low = name:lower()
       for _, w in ipairs(SLEEP_WORDS) do
         if low:find(w, 1, true) then return a end
@@ -513,4 +515,27 @@ function ns.CheckSleepRunOut(a)
   if db.sleepRemind == false then return end
   -- Only when it ran out on its own: gone at (or after) its end time.
   if seen.exp and GetTime() >= seen.exp - 2 then ShowReminder() end
+end
+
+-- /lumen sleep: list your buffs; /lumen sleep <number> picks the sleeping bag one.
+function ns.SleepPick(arg)
+  local P, list = ns.Print, {}
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not a then break end
+    local name = ns.Readable(a.name)
+    if type(name) == "string" then list[#list + 1] = name end
+  end
+  local n = tonumber(arg or "")
+  if n and list[n] then
+    ns.db.sleepBuff = list[n]
+    P("Sleeping bag buff set to: " .. list[n])
+    return
+  end
+  if arg == "clear" then ns.db.sleepBuff = nil P("Sleeping bag buff cleared.") return end
+  local a = SleepAura()
+  P("Sleeping bag buff seen now: " .. tostring(a and ns.Readable(a.name) or "none") ..
+    (ns.db.sleepBuff and (" (picked: " .. ns.db.sleepBuff .. ")") or ""))
+  for i, name in ipairs(list) do P(("  %d. %s"):format(i, name)) end
+  P("Type /lumen sleep <number> to pick the sleeping bag buff.")
 end
