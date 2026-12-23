@@ -638,6 +638,25 @@ function ns.UpdateAuras(btn)
     end
   end
   for i = shown + 1, #btn.debuffs do btn.debuffs[i]:Hide() end
+  -- Click a debuff icon to dispel it (out of combat, like the missing-buff icons).
+  for i = 1, #btn.debuffs do
+    local icon = btn.debuffs[i]
+    local spell, name
+    if i <= shown and not InCombatLockdown() and icon.auraInstance and ns.DispelSpellFor
+      and C_UnitAuras.GetAuraDataByAuraInstanceID then
+      local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, icon.auraInstance)
+      if ok and a then
+        spell = ns.DispelSpellFor(Readable(a.dispelName))
+        name = Readable(a.name)
+      end
+    end
+    icon.lumenCast, icon.lumenDispel = spell, spell and (name or "debuff") or nil
+    icon.lumenUseItem, icon.lumenMissing = nil, nil
+    if spell then
+      icon.lumenCastUnit, icon.lumenCastBtn = unit, btn
+      if ns.missingIcons then ns.missingIcons[icon] = true end
+    end
+  end
 
   -- Frame-wide dispel highlight
   if db.dispelBorder and firstDispellable then

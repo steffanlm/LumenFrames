@@ -115,6 +115,18 @@ function ns.UpdateDispelAbilities()
   if changed and ns.RefreshAll then ns.RefreshAll() end
 end
 
+-- The spell name that removes this type (last known entry wins: the better one).
+function ns.DispelSpellFor(dispelName)
+  if not dispelName or not ns.dispelTypes[dispelName] then return nil end
+  local _, class = UnitClass("player")
+  local best
+  for _, entry in ipairs(DISPEL_SPELLS[class] or {}) do
+    if entry[2][dispelName] and not entry.pet and IsKnown(entry[1]) then best = entry[1] end
+  end
+  local name = best and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(best)
+  return type(name) == "string" and name or nil
+end
+
 function ns.CanDispelType(dispelName)
   return dispelName ~= nil and ns.dispelTypes[dispelName] == true
 end

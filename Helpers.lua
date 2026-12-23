@@ -1483,6 +1483,14 @@ local function ClickFor(ic)
     local i = self.icon
     if not i then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if i.lumenDispel then
+      local shownAura = i.auraUnit and i.auraInstance and GameTooltip.SetUnitDebuffByAuraInstanceID
+        and pcall(GameTooltip.SetUnitDebuffByAuraInstanceID, GameTooltip, i.auraUnit, i.auraInstance)
+      if not shownAura then GameTooltip:SetText(tostring(i.lumenDispel), 1, 0.82, 0) end
+      GameTooltip:AddLine("Click: " .. tostring(i.lumenCast), 0.6, 1, 0.6)
+      GameTooltip:Show()
+      return
+    end
     GameTooltip:SetText("Missing: " .. tostring(i.lumenMissing or i.lumenCast or "?"), 1, 0.82, 0)
     if i.lumenUseItem then
       local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(i.lumenUseItem)
@@ -1500,9 +1508,12 @@ end
 
 local function SyncMissingClicks()
   if InCombatLockdown() then return end
-  local on = ns.db and ns.db.missingClickCast ~= false
+  local db = ns.db
+  if not db then return end
   for ic in pairs(ns.missingIcons) do
     local btn = ic.lumenCastBtn
+    local on
+    if ic.lumenDispel then on = db.debuffClickDispel ~= false else on = db.missingClickCast ~= false end
     local ok = on and ic:IsVisible() and (ic.lumenCast or ic.lumenUseItem) and ic.lumenCastUnit and btn
       and btn.kind ~= "target" and btn.kind ~= "tot" and not btn.isPet
     local b = clickPool[ic]

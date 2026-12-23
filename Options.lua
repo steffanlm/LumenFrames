@@ -372,6 +372,8 @@ local SECTIONS = {
       { "check", "showCrowdControl", "Always show crowd control (Polymorph, fears, stuns)", "refresh",
         tip = "Shown with a red border even when you can't dispel it, so you know why someone isn't doing anything." },
       { "slider", "dispelBorderSize", "Dispel border thickness", "refresh", min = 1, max = 8, step = 1 },
+      { "check", "debuffClickDispel", "Click a debuff icon to dispel it (out of combat)", "refresh",
+        tip = "Player and party frames. Uses the right spell for the debuff type. In combat the game locks this, and clicks go to the frame as usual." },
       { "slider", "dispelTintAlpha", "Dispel color over the health bar", "refresh", min = 0, max = 0.8, step = 0.05, fmt = PCT },
       { "check", "dispelPulse", "Dispel border pulses", "refresh" },
       { "choice", "dispelIconPos", "Big icon of the debuff on the bar", "refresh", options = {
