@@ -1009,7 +1009,7 @@ local SECTIONS = {
     { "check", "announceCCStun", "Also when stunned, feared or asleep", "refresh",
       enabledIf = function() return ns.db.announceCC ~= false end },
     { "check", "announceDrink", "Say \"Drinking\" / \"Eating\" when you start", "refresh",
-      tip = "Drink buff: \"Drinking\". Food: \"Eating\". Both at once (or Refreshment): \"Eating and drinking\". At most every 20 seconds. Only in a group." },
+      tip = "Drink buff: \"Drinking\". Food: \"Eating\". Both at once (or Refreshment): \"Eating and drinking\". Waits 2 seconds, then says one of these. At most every 20 seconds. Only in a group." },
     } },
     { "Mana box", {
     H("Mana break"),

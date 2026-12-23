@@ -896,6 +896,18 @@ end
 -- What each buff means: eating, drinking or both.
 local DRINK = { ["Drink"] = "drink", ["Food"] = "eat", ["Refreshment"] = "both", ["Food & Drink"] = "both" }
 local DRINK_TEXT = { drink = "Drinking", eat = "Eating", both = "Eating and drinking" }
+local drinkPending = false
+local function EatDrinkState()
+  local eat, drink = false, false
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not a then break end
+    local k = DRINK[Readable(a.name) or ""]
+    if k == "eat" or k == "both" then eat = true end
+    if k == "drink" or k == "both" then drink = true end
+  end
+  return (eat and drink) and "both" or (drink and "drink") or (eat and "eat") or false
+end
 local oomArmed, lastOOM, drinking, lastDrink = true, 0, false, 0
 
 local anEv = CreateFrame("Frame")
@@ -917,19 +929,18 @@ anEv:SetScript("OnEvent", function(_, event)
     end
   else -- UNIT_AURA
     if db.announceDrink == false then drinking = false return end
-    local eat, drink = false, false
-    for i = 1, 40 do
-      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-      if not ok or not a then break end
-      local k = DRINK[Readable(a.name) or ""]
-      if k == "eat" or k == "both" then eat = true end
-      if k == "drink" or k == "both" then drink = true end
-    end
-    local now = (eat and drink) and "both" or (drink and "drink") or (eat and "eat") or false
-    -- Say it when you start, and again when eating turns into eating and drinking.
-    if now and now ~= drinking and ((not drinking and GetTime() - lastDrink > 20) or (drinking and now == "both")) then
-      lastDrink = GetTime()
-      Announce(now == "drink" and db.announceDrinkText or DRINK_TEXT[now])
+    local now = EatDrinkState()
+    -- Wait 2 s before saying anything, then say what you're doing by then:
+    -- one message ("Eating and drinking"), never "Eating" then a follow-up.
+    if now and not drinking and not drinkPending and GetTime() - lastDrink > 20 then
+      drinkPending = true
+      C_Timer.After(2, function()
+        drinkPending = false
+        local s = EatDrinkState()
+        if not s or (ns.db and ns.db.announceDrink == false) then return end
+        lastDrink = GetTime()
+        Announce(s == "drink" and ns.db.announceDrinkText or DRINK_TEXT[s])
+      end)
     end
     drinking = now
   end
