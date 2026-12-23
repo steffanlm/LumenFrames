@@ -893,7 +893,9 @@ local function ManaPct()
   end
 end
 
-local DRINK = { ["Drink"] = true, ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true }
+-- What each buff means: eating, drinking or both.
+local DRINK = { ["Drink"] = "drink", ["Food"] = "eat", ["Refreshment"] = "both", ["Food & Drink"] = "both" }
+local DRINK_TEXT = { drink = "Drinking", eat = "Eating", both = "Eating and drinking" }
 local oomArmed, lastOOM, drinking, lastDrink = true, 0, false, 0
 
 local anEv = CreateFrame("Frame")
@@ -915,16 +917,19 @@ anEv:SetScript("OnEvent", function(_, event)
     end
   else -- UNIT_AURA
     if db.announceDrink == false then drinking = false return end
-    local now = false
+    local eat, drink = false, false
     for i = 1, 40 do
       local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
       if not ok or not a then break end
-      local n = Readable(a.name)
-      if n and DRINK[n] then now = true break end
+      local k = DRINK[Readable(a.name) or ""]
+      if k == "eat" or k == "both" then eat = true end
+      if k == "drink" or k == "both" then drink = true end
     end
-    if now and not drinking and GetTime() - lastDrink > 20 then
+    local now = (eat and drink) and "both" or (drink and "drink") or (eat and "eat") or false
+    -- Say it when you start, and again when eating turns into eating and drinking.
+    if now and now ~= drinking and ((not drinking and GetTime() - lastDrink > 20) or (drinking and now == "both")) then
       lastDrink = GetTime()
-      Announce(db.announceDrinkText or "Drinking")
+      Announce(now == "drink" and db.announceDrinkText or DRINK_TEXT[now])
     end
     drinking = now
   end

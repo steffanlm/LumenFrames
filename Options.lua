@@ -1008,8 +1008,8 @@ local SECTIONS = {
       tip = "\"Silenced (4 s) - can't heal\" in party chat. Also locked-out schools and mind control. At most every 6 seconds per kind. Only in a group." },
     { "check", "announceCCStun", "Also when stunned, feared or asleep", "refresh",
       enabledIf = function() return ns.db.announceCC ~= false end },
-    { "check", "announceDrink", "Say \"Drinking\" when you start eating or drinking", "refresh",
-      tip = "When a Drink, Food or Refreshment buff appears on you. At most every 20 seconds. Only in a group." },
+    { "check", "announceDrink", "Say \"Drinking\" / \"Eating\" when you start", "refresh",
+      tip = "Drink buff: \"Drinking\". Food: \"Eating\". Both at once (or Refreshment): \"Eating and drinking\". At most every 20 seconds. Only in a group." },
     } },
     { "Mana box", {
     H("Mana break"),
