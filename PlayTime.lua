@@ -51,6 +51,21 @@ local function SleepAura()
     end
   end
 end
+-- What the bag leaves on you: "Well-Rested" (long, with stacks). The
+-- reminder follows this one; "Resting" only lasts while you lie down, so it
+-- ending just means you got up (that once gave a false "ran out").
+local function BagBonusAura()
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not a then return end
+    local name = ns.Readable(a.name)
+    if type(name) == "string" then
+      local low = name:lower()
+      if low == "well-rested" or low == "well rested" then return a end
+    end
+  end
+end
 for _, fs in ipairs(LINES) do
   fs:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
   fs:SetShadowOffset(1, -1)
@@ -168,7 +183,7 @@ counter:SetScript("OnUpdate", function(_, dt)
     sleepStart = nil
     Place()
   end
-  if ns.CheckSleepRunOut then ns.CheckSleepRunOut(a) end
+  if ns.CheckSleepRunOut then ns.CheckSleepRunOut(BagBonusAura() or (a and ns.Readable(a.name) ~= "Resting" and a or nil)) end
   if sleepStart then
     line4:SetText("|cff9fd0ff" .. (sleepKind == "bag" and "Sleeping bag" or "Resting") .. "  " .. HMS(GetTime() - sleepStart) .. "|r")
   end
