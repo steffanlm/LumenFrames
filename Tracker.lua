@@ -401,6 +401,13 @@ local function OnCast(unit, _, spellID)
   Put(key, id, dur)
   T.lastHarm = { key = key, id = id, t = Now(), prev = prev,
     name = C_Spell and C_Spell.GetSpellName and Readable(C_Spell.GetSpellName(id)) }
+  -- Several casts in a row (Devouring Plague, then Shadow Word: Pain): keep
+  -- them all, so a miss takes back the right one, not just the newest.
+  T.recentHarm = T.recentHarm or {}
+  table.insert(T.recentHarm, 1, T.lastHarm)
+  for i = #T.recentHarm, 1, -1 do
+    if i > 6 or Now() - T.recentHarm[i].t > 5 then table.remove(T.recentHarm, i) end
+  end
   -- Where the game still lets us read the target's debuffs, check that it
   -- really landed.
   C_Timer.After(0.6, function() T.VerifyLanded(key, id) end)
@@ -410,23 +417,43 @@ end
 -- Missed, resisted, immune: the cast still "succeeds", so take it back.
 ---------------------------------------------------------------------------
 T.misses = { combat = 0, chat = 0, aura = 0 }
-local function TakeBack(how)
-  local h = T.lastHarm
+-- Spell schools of common DoTs, so a "Resist" in Shadow doesn't take back Holy Fire.
+local SCHOOL = { ["Shadow Word: Pain"] = 32, ["Devouring Plague"] = 32, ["Vampiric Embrace"] = 32,
+  ["Holy Fire"] = 2, ["Corruption"] = 32, ["Curse of Agony"] = 32, ["Curse of Doom"] = 32,
+  ["Siphon Life"] = 32, ["Immolate"] = 4, ["Moonfire"] = 64, ["Insect Swarm"] = 8,
+  ["Serpent Sting"] = 8, ["Flame Shock"] = 4, ["Frostbolt"] = 16 }
+local function Pick(maxAge, school, name)
+  local best
+  for i, h in ipairs(T.recentHarm or {}) do
+    if Now() - h.t <= maxAge and not h.gone then
+      local hs = h.name and SCHOOL[h.name]
+      local okSchool = not (school and hs) or hs == school
+      if name and h.name == name then return h, i end
+      if okSchool and not name and not best then best = h end
+    end
+  end
+  return best
+end
+local function TakeBack(how, school, name, maxAge)
   -- Up to 4 s: spells like Holy Fire fly a while before they hit (or miss).
-  if not h or Now() - h.t > 4 then return false end
+  local h = Pick(maxAge or 4, school, name)
+  if not h then return false end
   local list = T.byGUID[h.key]
   if list then
     list[h.id] = h.prev -- a refresh that missed: the old one is still ticking
     Changed()
   end
   T.misses[how] = (T.misses[how] or 0) + 1
-  T.lastHarm = nil
+  h.gone = true
+  if T.lastHarm == h then T.lastHarm = nil end
+  T.lastTakenName = h.name
   return true
 end
 
 function T.VerifyLanded(key, id)
-  local h = T.lastHarm
-  if not h or h.key ~= key or h.id ~= id then return end
+  local h
+  for _, e in ipairs(T.recentHarm or {}) do if e.key == key and e.id == id and not e.gone then h = e break end end
+  if not h then return end
   if not UnitExists("target") or TargetKey() ~= key then return end
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
   -- In combat an empty answer may just mean "hidden": only trust it outside.
@@ -439,7 +466,7 @@ function T.VerifyLanded(key, id)
     if aid == nil then return end -- hidden: can't tell
     if aid == id then return end   -- it's there
   end
-  TakeBack("aura")
+  TakeBack("aura", nil, h.name)
 end
 
 -- The target's combat text: "Resist", "Immune", "Miss"... right after your
@@ -457,19 +484,30 @@ local function OnUnitCombat(unit, action, _, _, school)
   -- Only a spell school we can read and that isn't physical. A hidden school
   -- used to count too, so the group's missed melee swings took back DoTs
   -- that had landed.
-  if not school or school == 1 then return end
-  if TakeBack("combat") then T.lastTakeBack = { how = action, school = school, t = Now() } end
+  -- Hidden school (in combat on Forever): only Resist / Immune / Reflect, which
+  -- melee swings don't get, and only right after a cast (spell misses show
+  -- as "Resist" on this client).
+  if school == 1 then return end
+  if not school then
+    if not (action == "RESIST" or action == "IMMUNE" or action == "REFLECT") then return end
+    if TakeBack("combat", nil, nil, 2.5) then T.lastTakeBack = { how = action .. " (school hidden)", t = Now() } end
+    return
+  end
+  if TakeBack("combat", school) then T.lastTakeBack = { how = action, school = school, t = Now() } end
 end
 
 -- Older clients also write it to chat: "Your Shadow Word: Pain was resisted by X."
 local function OnChat(msg)
   msg = Readable(msg)
-  local h = T.lastHarm
-  if type(msg) ~= "string" or not h or not h.name then return end
-  if not msg:find(h.name, 1, true) then return end
+  if type(msg) ~= "string" then return end
+  local h
+  for _, e in ipairs(T.recentHarm or {}) do
+    if e.name and not e.gone and msg:find(e.name, 1, true) then h = e break end
+  end
+  if not h then return end
   if msg:find("resist") or msg:find("immune") or msg:find("miss") or msg:find("evade")
     or msg:find("reflect") or msg:find("fail") then
-    if TakeBack("chat") then T.lastTakeBack = { how = "chat: " .. msg, t = Now() } end
+    if TakeBack("chat", nil, h.name) then T.lastTakeBack = { how = "chat: " .. msg, t = Now() } end
   end
 end
 
