@@ -11,6 +11,26 @@
 -- Shown and hidden by the game itself (RegisterUnitWatch), so it works in combat.
 local _, ns = ...
 
+-- Level colors the way Forever (classic XP rules) does them. The game's
+-- GetCreatureDifficultyColor uses modern ranges and showed a lvl 47 mob grey
+-- for a lvl 54 player, though it still gives XP (green on the nameplate).
+local function GrayLevel(me)
+  if me <= 5 then return 0 end
+  if me <= 39 then return me - math.floor(me / 10) - 5 end
+  if me <= 59 then return me - math.floor(me / 5) - 1 end
+  return me - 9
+end
+function ns.LevelColor(lvl)
+  if not lvl or lvl <= 0 then return 1, 0.1, 0.1 end -- "??": far above you
+  local me = UnitLevel("player") or 1
+  local d = lvl - me
+  if d >= 5 then return 1, 0.1, 0.1 end
+  if d >= 3 then return 1, 0.5, 0.25 end
+  if d >= -2 then return 1, 0.82, 0 end
+  if lvl > GrayLevel(me) then return 0.25, 0.75, 0.25 end
+  return 0.5, 0.5, 0.5
+end
+
 local Readable = ns.Readable
 local BAR = "Interface\\Buttons\\WHITE8x8"
 local target, tot, castbar
@@ -354,8 +374,8 @@ local function PostUpdate(btn)
   local tag = CLASS_BORDER[class or ""]
   if ns.TDB(btn).showLevel and lvl then
     btn.level:SetText(((lvl <= 0) and "??" or lvl) .. (tag and tag[2] or ""))
-    local col = (lvl > 0 and GetCreatureDifficultyColor) and GetCreatureDifficultyColor(lvl)
-    if col then btn.level:SetTextColor(col.r, col.g, col.b) else btn.level:SetTextColor(1, 0.2, 0.2) end
+    local r, g, b = ns.LevelColor(lvl)
+    btn.level:SetTextColor(r, g, b)
   end
 
   -- Elites and rares: Blizzard's dragon art around the portrait, or a
