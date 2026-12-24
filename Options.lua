@@ -464,6 +464,16 @@ local SECTIONS = {
       { "slider", "boatSize", "Text size", "boattimer", min = 8, max = 28, step = 1 },
       { "button", nil, "Forget learned boat times", fn = function() if ns.ResetBoatTimes then ns.ResetBoatTimes() end end },
     } },
+    { "Enchant hints", {
+      { "check", "enchantHints", "Suggest enchants on gear that has none (item tooltip)", "refresh",
+        tip = "Hover a weapon or armor piece without an enchant: Lumen lists good enchants and Leatherworking armor kits for that slot, for your role." },
+      { "choice", "enchantRole", "Suggest for", "refresh", options = {
+        { "auto", "My talents (automatic)" }, { "healer", "Healer" }, { "caster", "Caster" },
+        { "strength", "Melee, strength" }, { "agility", "Melee, agility" }, { "tank", "Tank" } },
+        enabledIf = function() return ns.db.enchantHints ~= false end },
+      { "slider", "enchantHintCount", "Suggestions per item", "refresh", min = 1, max = 3, step = 1,
+        enabledIf = function() return ns.db.enchantHints ~= false end },
+    } },
     { "Flight timer", {
       { "check", "flightTimer", "Flight timer (time left on flight paths)", "refresh",
         tip = "Each route's time is learned the first time you fly it. Drag it while frames are unlocked." },

@@ -1565,3 +1565,180 @@ mcEv:SetScript("OnUpdate", function(_, dt)
   mcAcc = 0
   ns.SafeCall("missing buff click", SyncMissingClicks)
 end)
+
+---------------------------------------------------------------------------
+-- Enchant hints: hovering a piece of gear with no enchant lists good
+-- enchants (and Leatherworking armor kits) for that slot, picked for your
+-- role (healer / caster / melee / tank) from your talents. Names are the
+-- ones WoW Forever uses (e.g. "Enchant Chest - Major Intellect" is the old
+-- Major Mana), checked against a Forever enchant list (LibItemEnchant_Forever).
+---------------------------------------------------------------------------
+local KIT = "Rugged Armor Kit (Leatherworking)"
+local ZG_HEAL = { PRIEST = "Prophetic Aura", PALADIN = "Syncretist's Sigil", DRUID = "Animist's Caress",
+  SHAMAN = "Vodouisant's Vigilant Embrace" }
+local CASTER_GLOVES = { MAGE = { "Fire Power", "Frost Power" }, WARLOCK = { "Shadow Power", "Fire Power" },
+  PRIEST = { "Shadow Power" }, DRUID = { "Arcane Power" }, SHAMAN = { "Fire Power", "Frost Power" } }
+
+local ENCH = {
+  healer = {
+    HEAD = { "@zg", "Lesser Arcanum of Rumination (Dire Maul)" },
+    LEGS = { "@zg", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
+    SHOULDER = { "Zandalar Signet of Serenity (Zul'Gurub, Exalted)" },
+    BACK = { "Enchant Cloak - Subtlety", "Enchant Cloak - Superior Defense" },
+    CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Intellect", KIT },
+    WRIST = { "Enchant Bracer - Healing Power", "Enchant Bracer - Mana Regeneration", "Enchant Bracer - Greater Intellect" },
+    HANDS = { "Enchant Gloves - Healing Power", KIT },
+    FEET = { "Enchant Boots - Minor Speed", "Enchant Boots - Spirit", KIT },
+    WEAPON1H = { "Enchant Weapon - Healing Power", "Enchant Weapon - Mighty Intellect", "Enchant Weapon - Mighty Spirit" },
+    WEAPON2H = { "Enchant 2H Weapon - Mighty Healing Power", "Enchant 2H Weapon - Major Intellect", "Enchant 2H Weapon - Major Spirit" },
+    SHIELD = { "Enchant Shield - Superior Spirit", "Enchant Shield - Stamina" },
+    OFFHAND = { "Enchant Off-Hand - Excellent Spirit" },
+  },
+  caster = {
+    HEAD = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)" },
+    LEGS = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
+    SHOULDER = { "Zandalar Signet of Mojo (Zul'Gurub, Exalted)" },
+    BACK = { "Enchant Cloak - Subtlety", "Enchant Cloak - Superior Defense" },
+    CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Intellect", KIT },
+    WRIST = { "Enchant Bracer - Greater Spellpower", "Enchant Bracer - Greater Intellect" },
+    HANDS = { "@gloves", KIT },
+    FEET = { "Enchant Boots - Minor Speed", "Enchant Boots - Greater Stamina", KIT },
+    WEAPON1H = { "Enchant Weapon - Spell Power", "Enchant Weapon - Mighty Intellect" },
+    WEAPON2H = { "Enchant 2H Weapon - Mighty Spell Power", "Enchant 2H Weapon - Major Intellect" },
+    SHIELD = { "Enchant Shield - Stamina" },
+  },
+  strength = {
+    HEAD = { "Lesser Arcanum of Voracity, Strength (Dire Maul)" },
+    LEGS = { "Lesser Arcanum of Voracity, Strength (Dire Maul)", KIT },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    BACK = { "Enchant Cloak - Agility", "Enchant Cloak - Lesser Agility" },
+    CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Stamina", KIT },
+    WRIST = { "Enchant Bracer - Superior Strength", "Enchant Bracer - Strength" },
+    HANDS = { "Enchant Gloves - Greater Strength", KIT },
+    FEET = { "Enchant Boots - Minor Speed", "Enchant Boots - Agility", KIT },
+    WEAPON1H = { "Enchant Weapon - Crusader", "Enchant Weapon - Strength" },
+    WEAPON2H = { "Enchant Weapon - Crusader", "Enchant 2H Weapon - Superior Impact", "Enchant 2H Weapon - Strength" },
+    SHIELD = { "Enchant Shield - Stamina" },
+  },
+  agility = {
+    HEAD = { "Lesser Arcanum of Voracity, Agility (Dire Maul)" },
+    LEGS = { "Lesser Arcanum of Voracity, Agility (Dire Maul)", KIT },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    BACK = { "Enchant Cloak - Agility", "Enchant Cloak - Lesser Agility" },
+    CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Stamina", KIT },
+    WRIST = { "Enchant Bracer - Superior Strength", "Enchant Bracer - Agility" },
+    HANDS = { "Enchant Gloves - Greater Agility", KIT },
+    FEET = { "Enchant Boots - Agility", "Enchant Boots - Minor Speed", KIT },
+    WEAPON1H = { "Enchant Weapon - Crusader", "Enchant Weapon - Agility" },
+    WEAPON2H = { "Enchant 2H Weapon - Agility", "Enchant Weapon - Crusader" },
+  },
+  tank = {
+    HEAD = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection" },
+    LEGS = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection", KIT },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    BACK = { "Enchant Cloak - Superior Defense", "Enchant Cloak - Agility" },
+    CHEST = { "Enchant Chest - Major Stamina", "Enchant Chest - Greater Stats", KIT },
+    WRIST = { "Enchant Bracer - Superior Stamina", "Enchant Bracer - Superior Deflection" },
+    HANDS = { "Enchant Gloves - Threat", "Enchant Gloves - Greater Agility", KIT },
+    FEET = { "Enchant Boots - Greater Stamina", "Enchant Boots - Agility", KIT },
+    WEAPON1H = { "Enchant Weapon - Crusader", "Enchant Weapon - Agility" },
+    WEAPON2H = { "Enchant 2H Weapon - Agility", "Enchant Weapon - Crusader" },
+    SHIELD = { "Enchant Shield - Excellent Stamina", "Enchant Shield - Stamina", "Enchant Shield - Lesser Block" },
+  },
+}
+local SLOT_OF = {
+  INVTYPE_HEAD = "HEAD", INVTYPE_LEGS = "LEGS", INVTYPE_SHOULDER = "SHOULDER", INVTYPE_CLOAK = "BACK",
+  INVTYPE_CHEST = "CHEST", INVTYPE_ROBE = "CHEST", INVTYPE_WRIST = "WRIST", INVTYPE_HAND = "HANDS",
+  INVTYPE_FEET = "FEET", INVTYPE_WEAPON = "WEAPON1H", INVTYPE_WEAPONMAINHAND = "WEAPON1H",
+  INVTYPE_WEAPONOFFHAND = "WEAPON1H", INVTYPE_2HWEAPON = "WEAPON2H", INVTYPE_SHIELD = "SHIELD",
+  INVTYPE_HOLDABLE = "OFFHAND",
+}
+local ROLE_NAME = { healer = "healer", caster = "caster", strength = "melee (strength)",
+  agility = "melee (agility)", tank = "tank" }
+
+-- Your role from the talent tree with the most points (any client shape).
+local function TreeRole(class)
+  if not GetTalentTabInfo then return end
+  local bestName, bestPts = nil, 0
+  for i = 1, (GetNumTalentTabs and GetNumTalentTabs() or 3) do
+    local r = { pcall(GetTalentTabInfo, i) }
+    if r[1] then
+      local name, pts
+      if type(r[2]) == "number" then name, pts = r[3], r[6] else name, pts = r[2], r[4] end
+      name, pts = Readable(name), Readable(pts)
+      if type(pts) == "number" and type(name) == "string" and pts > bestPts then bestName, bestPts = name, pts end
+    end
+  end
+  if not bestName then return end
+  if bestName:find("Restoration") or bestName:find("Discipline") or (bestName:find("Holy") and class ~= "MAGE") then return "healer" end
+  if bestName:find("Protection") then return "tank" end
+  for _, w in ipairs({ "Shadow", "Balance", "Elemental", "Arcane", "Fire", "Frost", "Affliction", "Demonology", "Destruction" }) do
+    if bestName:find(w) then return "caster" end
+  end
+  return (class == "ROGUE" or class == "HUNTER" or class == "DRUID") and "agility" or "strength"
+end
+local CLASS_ROLE = { PRIEST = "healer", PALADIN = "healer", DRUID = "healer", SHAMAN = "healer",
+  MAGE = "caster", WARLOCK = "caster", ROGUE = "agility", HUNTER = "agility", WARRIOR = "strength" }
+function ns.EnchantRole()
+  local pick = ns.db and ns.db.enchantRole
+  if pick and pick ~= "auto" and ENCH[pick] then return pick end
+  local _, class = UnitClass("player")
+  return TreeRole(class) or CLASS_ROLE[class] or "strength"
+end
+
+local function Unenchanted(link)
+  if type(link) ~= "string" then return false end
+  local ench = link:match("item:%-?%d+:(%-?%d*)")
+  return ench == nil or ench == "" or ench == "0"
+end
+
+local function Suggestions(slot)
+  local role = ns.EnchantRole()
+  local list = ENCH[role] and ENCH[role][slot]
+  if not list then return nil, role end
+  local _, class = UnitClass("player")
+  local out = {}
+  for _, e in ipairs(list) do
+    if e == "@zg" then
+      if ZG_HEAL[class] then out[#out + 1] = ZG_HEAL[class] .. " (Zul'Gurub)" end
+    elseif e == "@gloves" then
+      for _, g in ipairs(CASTER_GLOVES[class] or { "Fire Power" }) do out[#out + 1] = "Enchant Gloves - " .. g end
+    else
+      out[#out + 1] = e
+    end
+  end
+  return out, role
+end
+
+local function AddHints(tt)
+  local db = ns.db
+  if not db or db.enchantHints == false or tt.lumenEnchantDone then return end
+  if not tt.GetItem then return end
+  local ok, _, link = pcall(tt.GetItem, tt)
+  if not ok or type(link) ~= "string" or not Unenchanted(link) then return end
+  local equipLoc = C_Item and C_Item.GetItemInfoInstant and select(4, C_Item.GetItemInfoInstant(link))
+  local slot = SLOT_OF[equipLoc or ""]
+  if not slot then return end
+  local list, role = Suggestions(slot)
+  if not list or #list == 0 then return end
+  tt.lumenEnchantDone = true
+  tt:AddLine(" ")
+  tt:AddLine("|cff7fd4ffLumen:|r not enchanted. Good for a " .. (ROLE_NAME[role] or role) .. ":", 0.85, 0.85, 0.85)
+  for i, name in ipairs(list) do
+    if i > (db.enchantHintCount or 3) then break end
+    tt:AddLine("  " .. name, 0.6, 1, 0.6)
+  end
+  tt:Show()
+end
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt)
+    ns.SafeCall("enchant hints", AddHints, tt)
+  end)
+  for _, tt in ipairs({ GameTooltip, ItemRefTooltip }) do
+    if tt then tt:HookScript("OnTooltipCleared", function(self) self.lumenEnchantDone = nil end) end
+  end
+elseif GameTooltip then
+  GameTooltip:HookScript("OnTooltipSetItem", function(tt) ns.SafeCall("enchant hints", AddHints, tt) end)
+  GameTooltip:HookScript("OnTooltipCleared", function(self) self.lumenEnchantDone = nil end)
+end
