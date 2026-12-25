@@ -525,6 +525,7 @@ function ns.UpdateMissingBuffs(btn, unit, auras)
   else
     btn.missing:SetAlpha(0.8)
   end
+  if ns.PlacePom then ns.PlacePom(btn) end
 end
 
 ---------------------------------------------------------------------------

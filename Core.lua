@@ -93,7 +93,7 @@ ns.defaults = {
   boatRange = 100, boatSize = 14,
   boatChat = true,             -- say in chat when a boat departure / arrival is noted
   pomIndicator = true,         -- Prayer of Mending marker with jumps left
-  pomOnlyMine = false, pomPos = "TOPRIGHT", pomSize = 16, pomX = 0, pomY = 0,
+  pomOnlyMine = false, pomPos = "MISSING", pomSize = 16, pomX = 0, pomY = 0,
 
   buffSize = 14, maxBuffs = 5, -- your own buffs / HoTs on the unit
   partyBuffPos = "inside",     -- "inside", "below" or "above"
@@ -405,6 +405,10 @@ f:SetScript("OnEvent", function(_, event, arg1)
     if not LumenFramesDB.missingWhereFix then -- "above" was a default for one day by mistake
       if LumenFramesDB.player_missingWhere == "above" then LumenFramesDB.player_missingWhere = "inside" end
       LumenFramesDB.missingWhereFix = true
+    end
+    if not LumenFramesDB.pomNextToMissingV1 then -- user asked: PoM beside the missing-buff icons
+      if LumenFramesDB.pomPos == nil or LumenFramesDB.pomPos == "TOPRIGHT" then LumenFramesDB.pomPos = "MISSING" end
+      LumenFramesDB.pomNextToMissingV1 = true
     end
     if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
       local d = LumenFramesDB

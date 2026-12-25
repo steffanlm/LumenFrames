@@ -473,6 +473,40 @@ local function FindPom(unit)
   return nil, secret
 end
 
+-- Where the marker sits. "MISSING": in the missing-buff row, right after
+-- the last reminder icon shown (or in the row's first spot when none is).
+-- Called again after the missing-buff icons change (Helpers.lua).
+function ns.PlacePom(btn)
+  local f, db = btn.pom, ns.db
+  if not f then return end
+  f:ClearAllPoints()
+  local pos = db.pomPos or "MISSING"
+  local nx, ny = db.pomX or 0, db.pomY or 0
+  if pos == "MISSING" and btn.missing and not btn.isPet then
+    local last = btn.missing:IsShown() and btn.missing or nil
+    if last and btn.missingExtra then
+      for i = 2, 20 do -- keys start at 2, so # can't be used
+        local ic = btn.missingExtra[i]
+        if ic and ic:IsShown() then last = ic else break end
+      end
+    end
+    if not last then
+      f:SetPoint("CENTER", btn.missing, "CENTER", nx, ny)
+    elseif btn.missingWhere == "left" then
+      f:SetPoint("RIGHT", last, "LEFT", -3 + nx, ny)
+    else
+      f:SetPoint("LEFT", last, "RIGHT", 3 + nx, ny)
+    end
+    f:SetFrameLevel(btn.missing:GetFrameLevel() + 1)
+    return
+  end
+  if pos == "MISSING" then pos = "TOPRIGHT" end
+  local ix = pos:find("LEFT") and 3 or pos:find("RIGHT") and -3 or 0
+  local iy = pos:find("TOP") and -3 or pos:find("BOTTOM") and 3 or 0
+  f:SetPoint(pos, btn.health, pos, ix + nx, iy + ny)
+  f:SetFrameLevel((btn.overlay or btn):GetFrameLevel() + 5)
+end
+
 local function UpdatePom(btn, unit)
   local db = ns.db
   local f = btn.pom
@@ -487,11 +521,7 @@ local function UpdatePom(btn, unit)
   f = PomWidget(btn)
   local size = db.pomSize or 16
   f:SetSize(size, size)
-  f:ClearAllPoints()
-  local pos = db.pomPos or "TOPRIGHT"
-  local ix = pos:find("LEFT") and 3 or pos:find("RIGHT") and -3 or 0
-  local iy = pos:find("TOP") and -3 or pos:find("BOTTOM") and 3 or 0
-  f:SetPoint(pos, btn.health, pos, ix + (db.pomX or 0), iy + (db.pomY or 0))
+  ns.PlacePom(btn)
   f.tex:SetTexture(aura.icon or POM_ICON)
   f.count:SetFont(STANDARD_TEXT_FONT, math.max(9, math.floor(size * 0.75)), "THICKOUTLINE")
   local shown = false

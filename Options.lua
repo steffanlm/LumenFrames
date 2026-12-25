@@ -386,10 +386,10 @@ local SECTIONS = {
     } },
     { "Buffs", {
       { "check", "pomIndicator", "Prayer of Mending marker (with jumps left)", "refresh",
-        tip = "Its icon on the frame of whoever has it, with the number of jumps left on it." },
+        tip = "Its icon on the frame of whoever has it, with the number of jumps left on it. By default it sits next to the missing-buff icons; change that under position." },
       { "check", "pomOnlyMine", "Prayer of Mending: only mine", "refresh" },
       { "choice", "pomPos", "Prayer of Mending: position", "refresh", options = {
-        { "TOPRIGHT", "Top right" }, { "TOPLEFT", "Top left" }, { "BOTTOMRIGHT", "Bottom right" },
+        { "MISSING", "Next to missing buffs" }, { "TOPRIGHT", "Top right" }, { "TOPLEFT", "Top left" }, { "BOTTOMRIGHT", "Bottom right" },
         { "BOTTOMLEFT", "Bottom left" }, { "TOP", "Top" }, { "BOTTOM", "Bottom" }, { "CENTER", "Center" },
         { "LEFT", "Left" }, { "RIGHT", "Right" } } },
       { "slider", "pomSize", "Prayer of Mending: size", "refresh", min = 10, max = 36, step = 1 },
