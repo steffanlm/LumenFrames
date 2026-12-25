@@ -51,17 +51,51 @@ end
 -- Hover tooltip: which mouse buttons / keys cast what on this frame's unit.
 local hooked = setmetatable({}, { __mode = "k" })
 local PickRanks, ResetRanks -- defined further down (heal ranks)
+-- Where a player is: zone (and subzone when they're near you). Group
+-- members anywhere; other players only when near you (then it's your zone).
+local function MapName(id)
+  local info = id and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(id)
+  return info and ns.Readable(info.name)
+end
+function ns.UnitLocation(unit)
+  local R = ns.Readable
+  if not unit or not R(UnitExists(unit)) or not R(UnitIsPlayer(unit)) then return nil end
+  if R(UnitIsConnected(unit)) == false then return "Offline" end
+  local near = R(UnitIsUnit(unit, "player")) or R(UnitIsVisible(unit))
+  local zone
+  if R(UnitInParty(unit)) or R(UnitInRaid(unit)) then
+    if C_Map and C_Map.GetBestMapForUnit then
+      local ok, id = pcall(C_Map.GetBestMapForUnit, unit)
+      zone = ok and MapName(R(id))
+    end
+    if not zone and IsInRaid() and GetNumGroupMembers then
+      for i = 1, GetNumGroupMembers() do
+        local name, _, _, _, _, _, z = GetRaidRosterInfo(i)
+        if name and R(UnitIsUnit(unit, "raid" .. i)) then zone = R(z) break end
+      end
+    end
+  end
+  if near then
+    local mine = R(GetRealZoneText())
+    zone = zone or mine
+    local sub = R(GetSubZoneText())
+    if zone and zone == mine and sub and sub ~= "" and sub ~= zone then zone = zone .. " - " .. sub end
+  end
+  return zone
+end
+
 local function ShowBindingTooltip(btn)
   local db = ns.db
-  if not db.bindingTooltip then return end
-  if db.bindingTooltipCombat == false and InCombatLockdown() then return end
   local unit = btn.unit or btn:GetAttribute("unit")
+  local where = db.hoverLocation ~= false and ns.UnitLocation(unit) or nil
+  local bindingsOn = db.bindingTooltip and not (db.bindingTooltipCombat == false and InCombatLockdown())
   local list = {}
   for _, b in ipairs(db.bindings or {}) do
     local spell = b.spell and strtrim(b.spell) or ""
     if b.key and b.key ~= "" and spell ~= "" then list[#list + 1] = { b.key, spell } end
   end
-  if #list == 0 then return end
+  if not bindingsOn then list = {} end
+  if #list == 0 and not where then return end
   if (db.bindingTooltipAnchor or "cursor") == "cursor" then
     -- Follows the mouse; a little right of the cursor so it doesn't cover it.
     if not pcall(GameTooltip.SetOwner, GameTooltip, btn, "ANCHOR_CURSOR_RIGHT", 20, -10) then
@@ -72,6 +106,7 @@ local function ShowBindingTooltip(btn)
   end
   local name = unit and ns.Readable(UnitName(unit))
   GameTooltip:SetText(name or "Click casting", 1, 0.82, 0)
+  if where then GameTooltip:AddLine(where, 0.6, 0.9, 1) end
   for _, e in ipairs(list) do
     if e[2] == ns.SMART_DISPEL then
       local m, d = ns.SmartDispelSpells()

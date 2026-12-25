@@ -351,6 +351,8 @@ local SECTIONS = {
         get = function() return not ns.db.locked end,
         set = function(v) ns.db.locked = not v end },
       { "check", "autoLock", "Lock frames again when this window closes", "refresh" },
+      { "check", "hoverLocation", "Show where a player is when I hover their frame", "refresh",
+        tip = "Adds the zone (and subzone when they're near you) to the tooltip on party, raid and target frames." },
       { "check", "minimapButton", "Show the minimap button", nil,
         get = function() return ns.db.minimapButton ~= false end,
         set = function(v) ns.db.minimapButton = v if ns.ApplyMinimapButton then ns.ApplyMinimapButton() end end,
