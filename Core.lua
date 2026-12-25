@@ -289,7 +289,7 @@ ns.defaults = {
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, announceCC = true, announceCCStun = true, showName = true, sleepRemind = true, hoverLocation = true, hoverDistance = true, hoverTravel = true, enchantHints = true, enchantOwn = true, enchantRole = "auto", enchantHintCount = 3, sleepWarn = true, sleepWarnMins = 10, minimapButton = true, minimapAngle = 210, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,
   pet_showLevel = false, petShowDebuffs = true, petShowBuffs = false, petMaxBuffs = 2, petIconSize = 14,
-  petDebuffPos = "inside", petDebuffX = 0, petDebuffY = 0, petBuffPos = "right", petBuffX = 0, petBuffY = 0, announceOOMPct = 5, announceDrink = true, announceUsed = true,
+  petDebuffPos = "inside", petDebuffX = 0, petDebuffY = 0, petBuffPos = "right", petBuffX = 0, petBuffY = 0, announceOOMPct = 5, announceDrink = true, announceUsed = true, missingSoulstone = true, soulstoneRemindMins = 5,
   manaBreak = true, manaBreakGroupOnly = false, manaBreakSize = 12, manaBreakRegen = true, manaBreakGroupLine = true, manaBreakHideHidden = true,
 
   partyNameClassColor = false,  -- party names in class color

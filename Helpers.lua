@@ -326,6 +326,30 @@ bagEv:RegisterEvent("BAG_UPDATE_DELAYED")
 bagEv:RegisterEvent("PLAYER_ENTERING_WORLD")
 bagEv:SetScript("OnEvent", function() if ns.db then ns.SafeCall("consumables", ScanBags) end end)
 
+-- Soulstone on healers: remember who had one; when it's gone (ran out or
+-- used), remind for db.soulstoneRemindMins (5) minutes. Seen out of combat.
+local SS_NAME, SS_ICON = "Soulstone Resurrection", 136210
+local ssHad, ssGone = {}, {} -- guid -> true / time it went away
+local HEAL_CLASS = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
+local function IsHealerUnit(unit, isMe)
+  local role = UnitGroupRolesAssigned and Readable(UnitGroupRolesAssigned(unit))
+  if role == "HEALER" then return true end
+  if isMe then return ns.EnchantRole and ns.EnchantRole() == "healer" end
+  if role == "TANK" or role == "DAMAGER" then return false end
+  local _, class = UnitClass(unit)
+  return HEAL_CLASS[Readable(class) or ""] or false
+end
+local function TrackSoulstone(guid, has)
+  if not guid then return end
+  if has then ssHad[guid], ssGone[guid] = true, nil
+  elseif ssHad[guid] then ssHad[guid], ssGone[guid] = nil, GetTime() end
+end
+function ns.SoulstoneGoneAgo(unit)
+  local g = Readable(UnitGUID(unit))
+  local t = g and ssGone[g]
+  return t and (GetTime() - t) or nil
+end
+
 local function UpdateMissingReal(btn, unit, auras)
   if btn.missingExtra then for _, ic in pairs(btn.missingExtra) do ic:Hide() ns.MissingFlash(ic, false) end end
   btn.missing:Hide()
@@ -356,6 +380,7 @@ local function UpdateMissingReal(btn, unit, auras)
       end
     end
     if unit == "player" or Readable(UnitIsUnit(unit, "player")) == true then ReadConsumables(auras) end
+    if have[SS_NAME] or not hidden then TrackSoulstone(guid, have[SS_NAME]) end
     if hidden then return end -- can't read every buff: don't nag
     cache = {}
     for _, fam in ipairs(MyFamilies()) do
@@ -416,6 +441,30 @@ local function UpdateMissingReal(btn, unit, auras)
         ic:Show()
       end
     end
+  end
+  -- Soulstone gone from a healer: remind for a few minutes.
+  local goneAt = guid and ssGone[guid]
+  local keep = (db.soulstoneRemindMins or 5) * 60
+  if goneAt and db.missingSoulstone ~= false and n < 5 and now - goneAt < keep and IsHealerUnit(unit, isMe) then
+    n = n + 1
+    local ic = MissingIcon(btn, n)
+    ic.tex:SetTexture(SS_ICON)
+    ic.auraUnit, ic.auraInstance, ic.auraSpell = nil, nil, nil
+    if not inCombat then
+      ic:EnableMouse(true)
+      if ic.SetMouseClickEnabled then ic:SetMouseClickEnabled(false) end
+    end
+    ic.cd:Clear()
+    ic.count:SetText("|cffff3030!|r")
+    if btn.kind == "player" then ic:SetBackdropBorderColor(0, 0, 0, 0)
+    else ic:SetBackdropBorderColor(1, 0.15, 0.15, 1) end
+    ic.lumenMissing = ("Soulstone (gone %d min ago)"):format(math.floor((now - goneAt) / 60))
+    ns.MissingFlash(ic, false)
+    ic.lumenCast, ic.lumenCastUnit, ic.lumenCastBtn, ic.lumenUseItem = nil, unit, btn, nil
+    ns.missingIcons[ic] = true
+    ic:Show()
+    local at = goneAt + keep + 0.2
+    if not btn.missingRecheck or at < btn.missingRecheck then btn.missingRecheck = at end
   end
   if btn.kind == "player" then n = ConsumableIcons(btn, unit, n, soon, inCombat) end
 end
