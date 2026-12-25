@@ -816,6 +816,7 @@ function ns.UpdateAuras(btn)
       if icon then
         ShowAura(icon, unit, aura)
         icon:SetBackdropBorderColor(0, 0, 0, 1)
+        icon.lumenWhy = all and "all buffs on" or ("yours (" .. tostring(mineOf[aura]) .. ")")
       end
     end
   elseif T and T.GetHoTs then
@@ -834,6 +835,7 @@ function ns.UpdateAuras(btn)
         if e.dur > 0 then icon.cd:SetCooldown(e.start, e.dur) end
         icon.count:SetText("")
         icon:SetBackdropBorderColor(0, 0, 0, 1)
+        icon.lumenWhy = "tracked " .. (e.mine and "snapshot (yours)" or (all and "snapshot (all)" or "own cast"))
         icon:Show()
       end
     end
@@ -904,4 +906,26 @@ function ns.BuffDebug()
       P(("  %s: %s, tracked HoTs %d"):format(unit, table.concat(res, ", "), hots and #hots or 0))
     end
   end
+end
+
+-- /lumen buffs: why each icon in the buff row is there (for bug reports).
+function ns.BuffReport()
+  local P, db = ns.Print, ns.db
+  P(("Lumen build %s. partyAllBuffs=%s partyHotsOnly=%s playerAllBuffs=%s targetAllBuffs=%s profile=%s (group %s, solo %s)"):format(
+    tostring(ns.BUILD), tostring(db.partyAllBuffs), tostring(db.partyHotsOnly), tostring(db.playerAllBuffs),
+    tostring(db.targetAllBuffs), tostring(db.activeProfile), tostring(db.profileGroup), tostring(db.profileSolo)))
+  if not ns.ForEachFrame then return end
+  ns.ForEachFrame(function(btn)
+    local unit = btn.unit or (btn.GetAttribute and btn:GetAttribute("unit"))
+    if not unit or not UnitExists(unit) then return end
+    local parts = {}
+    for i, ic in ipairs(btn.buffs or {}) do
+      if ic:IsShown() then
+        local id = Readable(ic.auraSpell)
+        local name = id and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        parts[#parts + 1] = ("%d:%s[%s]"):format(i, tostring(name or id or "hidden"), tostring(ic.lumenWhy))
+      end
+    end
+    P(("%s (%s): %s"):format(tostring(Readable(UnitName(unit))), unit, #parts > 0 and table.concat(parts, "  ") or "no buff icons"))
+  end)
 end

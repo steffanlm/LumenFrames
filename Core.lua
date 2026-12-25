@@ -1,6 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
+ns.BUILD = "2026-12-25 buffs-3"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -518,6 +519,9 @@ SlashCmdList.LUMENFRAMES = function(msg)
     for _, k in ipairs({ "point", "relPoint", "x", "y", "playerX", "playerY" }) do db[k] = ns.defaults[k] end
     ns.AfterCombat("layout", ns.ApplyLayout)
     ns.Print("Position reset.")
+
+  elseif cmd == "row" then
+    if ns.BuffReport then ns.BuffReport() end
 
   elseif cmd == "dispels" then
     ns.UpdateDispelAbilities()
