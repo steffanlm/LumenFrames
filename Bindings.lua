@@ -125,7 +125,7 @@ local function ShowBindingTooltip(btn)
   local unit = btn.unit or btn:GetAttribute("unit")
   local where = db.hoverLocation ~= false and ns.UnitLocation(unit) or nil
   local dist = db.hoverDistance ~= false and ns.UnitDistance(unit) or nil
-  if dist then where = where and (where .. "  |cffffffff(" .. dist .. ")|r") or dist end
+  if dist then where = where and (where .. " - " .. dist) or dist end
   local bindingsOn = db.bindingTooltip and not (db.bindingTooltipCombat == false and InCombatLockdown())
   local list = {}
   for _, b in ipairs(db.bindings or {}) do
@@ -143,8 +143,8 @@ local function ShowBindingTooltip(btn)
     GameTooltip_SetDefaultAnchor(GameTooltip, btn)
   end
   local name = unit and ns.Readable(UnitName(unit))
-  GameTooltip:SetText(name or "Click casting", 1, 0.82, 0)
-  if where then GameTooltip:AddLine(where, 0.6, 0.9, 1) end
+  -- One line: "name - location - distance" (location in light blue).
+  GameTooltip:SetText((name or "Click casting") .. (where and (" - |cff99e6ff" .. where .. "|r") or ""), 1, 0.82, 0)
   for _, e in ipairs(list) do
     if e[2] == ns.SMART_DISPEL then
       local m, d = ns.SmartDispelSpells()
