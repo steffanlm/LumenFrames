@@ -1678,7 +1678,7 @@ local ENCH = {
   healer = {
     HEAD = { "@zg", "Lesser Arcanum of Rumination (Dire Maul)" },
     LEGS = { "@zg", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
-    SHOULDER = { "Zandalar Signet of Serenity (Zul'Gurub, Exalted)" },
+    SHOULDER = { "Zandalar Signet of Serenity (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Subtlety", "Enchant Cloak - Superior Defense" },
     CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Intellect", KIT },
     WRIST = { "Enchant Bracer - Healing Power", "Enchant Bracer - Mana Regeneration", "Enchant Bracer - Greater Intellect" },
@@ -1692,7 +1692,7 @@ local ENCH = {
   caster = {
     HEAD = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)" },
     LEGS = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
-    SHOULDER = { "Zandalar Signet of Mojo (Zul'Gurub, Exalted)" },
+    SHOULDER = { "Zandalar Signet of Mojo (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Subtlety", "Enchant Cloak - Superior Defense" },
     CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Intellect", KIT },
     WRIST = { "Enchant Bracer - Greater Spellpower", "Enchant Bracer - Greater Intellect" },
@@ -1705,7 +1705,7 @@ local ENCH = {
   strength = {
     HEAD = { "Lesser Arcanum of Voracity, Strength (Dire Maul)" },
     LEGS = { "Lesser Arcanum of Voracity, Strength (Dire Maul)", KIT },
-    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Agility", "Enchant Cloak - Lesser Agility" },
     CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Stamina", KIT },
     WRIST = { "Enchant Bracer - Superior Strength", "Enchant Bracer - Strength" },
@@ -1718,7 +1718,7 @@ local ENCH = {
   agility = {
     HEAD = { "Lesser Arcanum of Voracity, Agility (Dire Maul)" },
     LEGS = { "Lesser Arcanum of Voracity, Agility (Dire Maul)", KIT },
-    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Agility", "Enchant Cloak - Lesser Agility" },
     CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Stamina", KIT },
     WRIST = { "Enchant Bracer - Superior Strength", "Enchant Bracer - Agility" },
@@ -1730,7 +1730,7 @@ local ENCH = {
   tank = {
     HEAD = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection" },
     LEGS = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection", KIT },
-    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub, Exalted)" },
+    SHOULDER = { "Zandalar Signet of Might (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Superior Defense", "Enchant Cloak - Agility" },
     CHEST = { "Enchant Chest - Major Stamina", "Enchant Chest - Greater Stats", KIT },
     WRIST = { "Enchant Bracer - Superior Stamina", "Enchant Bracer - Superior Deflection" },
@@ -1916,6 +1916,38 @@ local function HasCraft()
 end
 ns.EnchantScore = RecipeScore -- for /lumen tests
 
+-- Reputation some suggestions need. Matched as plain text in the name.
+local REP_REQ = {
+  { "Zandalar Signet", 270, 8 },          -- shoulder signets: Zandalar Tribe Exalted
+  { "(Zul'Gurub)", 270, 5 },              -- class head/leg enchant: Zandalar Tribe Friendly
+  { "Arcanum of Focus", 529, 7 },         -- Argent Dawn Revered
+  { "Arcanum of Rapidity", 529, 7 },
+  { "Arcanum of Protection", 529, 7 },
+}
+local FACTION_NAME = { [270] = "Zandalar Tribe", [529] = "Argent Dawn" }
+local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+local function Standing(id)
+  if C_Reputation and C_Reputation.GetFactionDataByID then
+    local ok, d = pcall(C_Reputation.GetFactionDataByID, id)
+    if ok and d then return Readable(d.reaction), Readable(d.name) end
+  end
+  if GetFactionInfoByID then
+    local ok, name, _, standing = pcall(GetFactionInfoByID, id)
+    if ok and name then return Readable(standing), Readable(name) end
+  end
+end
+-- nil when you can get it now, else "needs Revered with Argent Dawn (you: Friendly)".
+local function Needs(name)
+  for _, r in ipairs(REP_REQ) do
+    if name:find(r[1], 1, true) then
+      local have, fname = Standing(r[2])
+      if have and have >= r[3] then return nil end
+      return ("needs %s with %s (you: %s)"):format(STANDING[r[3]], fname or FACTION_NAME[r[2]] or "?",
+        have and STANDING[have] or "not met yet")
+    end
+  end
+end
+
 local function AddHints(tt)
   local db = ns.db
   if not db or db.enchantHints == false or tt.lumenEnchantDone then return end
@@ -1930,9 +1962,21 @@ local function AddHints(tt)
   tt.lumenEnchantDone = true
   tt:AddLine(" ")
   tt:AddLine("|cff7fd4ffLumen:|r not enchanted. Good for a " .. (ROLE_NAME[role] or role) .. ":", 0.85, 0.85, 0.85)
-  for i, name in ipairs(list) do
-    if i > (db.enchantHintCount or 3) then break end
-    tt:AddLine("  " .. name, 0.6, 1, 0.6)
+  -- What you can get now first; better ones that need more rep after.
+  local shown, later = 0, {}
+  for _, name in ipairs(list) do
+    local need = Needs(name)
+    if need then
+      later[#later + 1] = { name, need }
+    elseif shown < (db.enchantHintCount or 3) then
+      shown = shown + 1
+      tt:AddLine("  " .. name, 0.6, 1, 0.6)
+    end
+  end
+  if shown == 0 then tt:AddLine("  (nothing you can get right now)", 0.6, 0.6, 0.6) end
+  for i, e in ipairs(later) do
+    if i > 2 then break end
+    tt:AddLine("  " .. e[1] .. " - |cffff8040" .. e[2] .. "|r", 0.6, 0.6, 0.6)
   end
   if db.enchantOwn ~= false then
     local own, learned = BestKnown(slot, role)
