@@ -1711,6 +1711,117 @@ local function Suggestions(slot)
   return out, role
 end
 
+---------------------------------------------------------------------------
+-- What you can make yourself. The game only lists your recipes while the
+-- Enchanting / Leatherworking window is open, so Lumen remembers them then
+-- (db.knownRecipes[character]) and ranks them per slot for your role.
+---------------------------------------------------------------------------
+local function Me() return Readable(UnitName("player")) or "?" end
+local function RememberRecipe(name)
+  if type(name) ~= "string" then return end
+  if not (name:find("^Enchant ") or name:find("Armor Kit")) then return end
+  local db = ns.db
+  db.knownRecipes = db.knownRecipes or {}
+  local mine = db.knownRecipes[Me()] or {}
+  db.knownRecipes[Me()] = mine
+  mine[name] = true
+end
+local function ScanRecipes()
+  if not ns.db then return end
+  if C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs then
+    local ok, ids = pcall(C_TradeSkillUI.GetAllRecipeIDs)
+    if ok and type(ids) == "table" then
+      for _, id in ipairs(ids) do
+        local ok2, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
+        if ok2 and info and Readable(info.learned) ~= false then RememberRecipe(Readable(info.name)) end
+      end
+    end
+  end
+  if GetNumCrafts and GetCraftInfo then -- classic Enchanting window
+    for i = 1, (GetNumCrafts() or 0) do
+      local name, _, kind = GetCraftInfo(i)
+      if kind ~= "header" then RememberRecipe(name) end
+    end
+  end
+  if GetNumTradeSkills and GetTradeSkillInfo then -- classic Leatherworking window
+    for i = 1, (GetNumTradeSkills() or 0) do
+      local name, kind = GetTradeSkillInfo(i)
+      if kind ~= "header" then RememberRecipe(name) end
+    end
+  end
+end
+local recipeEv = CreateFrame("Frame")
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
+  "NEW_RECIPE_LEARNED", "CRAFT_SHOW", "CRAFT_UPDATE", "TRADE_SKILL_UPDATE" }) do
+  pcall(recipeEv.RegisterEvent, recipeEv, e)
+end
+recipeEv:SetScript("OnEvent", function() ns.SafeCall("recipe scan", ScanRecipes) end)
+
+-- Which slot an enchant recipe is for.
+local RECIPE_SLOT = { Bracer = { WRIST = true }, Chest = { CHEST = true }, Cloak = { BACK = true },
+  Boots = { FEET = true }, Gloves = { HANDS = true }, Shield = { SHIELD = true },
+  ["2H Weapon"] = { WEAPON2H = true }, Weapon = { WEAPON1H = true, WEAPON2H = true },
+  ["Off-Hand"] = { OFFHAND = true } }
+local KIT_SLOTS = { CHEST = true, LEGS = true, HANDS = true, FEET = true }
+local TIER = { Minor = 1, Lesser = 2, Greater = 4, Superior = 5, Major = 6, Excellent = 6, Mighty = 7 }
+local KIT_TIER = { Light = 1, Medium = 2, Heavy = 3, Thick = 4, Rugged = 5 }
+-- Worth of one tier step of each stat, per role. Missing = not worth it.
+local WEIGHT = {
+  healer = { ["Healing Power"] = 10, ["Mana Regeneration"] = 9, Stats = 7, Intellect = 6, Spirit = 5,
+    Mana = 4, Stamina = 2, Health = 1.5, Defense = 1, Armor = 0.5, Protection = 0.5, Deflection = 0.5 },
+  caster = { ["Spell Power"] = 10, Spellpower = 10, Stats = 7, Intellect = 6, Mana = 4, Spirit = 3,
+    Stamina = 2.5, Health = 1.5, Armor = 0.5, Protection = 0.5 },
+  strength = { Crusader = 30, Strength = 7, Stats = 7, Agility = 5, Impact = 6, Striking = 5, Stamina = 2,
+    Health = 1.5, Armor = 0.5, Protection = 0.5 },
+  agility = { Crusader = 30, Agility = 8, Stats = 7, Strength = 4, Striking = 5, Stamina = 2,
+    Health = 1.5, Armor = 0.5, Protection = 0.5 },
+  tank = { Stamina = 8, Health = 6, Defense = 6, Deflection = 6, Agility = 5, Stats = 6, Threat = 7,
+    Block = 4, Protection = 3, Armor = 3, Absorption = 3, Crusader = 15, Strength = 3 },
+}
+local function RecipeScore(name, slot, role)
+  local w = WEIGHT[role] or {}
+  local kit = name:match("^(%a+) Armor Kit")
+  if kit then
+    if not KIT_SLOTS[slot] then return end
+    return (KIT_TIER[kit] or 1) * (w.Armor or 0.5)
+  end
+  local part, effect = name:match("^Enchant (.-) %- (.+)$")
+  if not part then return end
+  local slots = RECIPE_SLOT[part]
+  if not slots or not slots[slot] then return end
+  if effect == "Minor Speed" then return 25 end -- run speed beats small stats
+  if effect == "Subtlety" then return (role == "healer" or role == "caster") and 20 or nil end
+  if effect == "Crusader" then return w.Crusader end
+  local tier = 3
+  local first, rest = effect:match("^(%a+) (.+)$")
+  if first and TIER[first] then tier, effect = TIER[first], rest end
+  local wt = w[effect]
+  if not wt then
+    for stat, v in pairs(w) do if effect:find(stat, 1, true) then wt = v break end end
+  end
+  return wt and wt * tier or nil
+end
+local function BestKnown(slot, role)
+  local mine = ns.db.knownRecipes and ns.db.knownRecipes[Me()]
+  if not mine then return nil end
+  local best, bestScore = nil, 0
+  for name in pairs(mine) do
+    local sc = RecipeScore(name, slot, role)
+    if sc and sc > bestScore then best, bestScore = name, sc end
+  end
+  return best, true
+end
+local function HasCraft()
+  if not GetProfessions then return nil end
+  local ok, a, b = pcall(GetProfessions)
+  if not ok then return nil end
+  for _, i in ipairs({ a, b }) do
+    local name = i and GetProfessionInfo and Readable((GetProfessionInfo(i)))
+    if name == "Enchanting" or name == "Leatherworking" then return name end
+  end
+end
+ns.EnchantScore = RecipeScore -- for /lumen tests
+
 local function AddHints(tt)
   local db = ns.db
   if not db or db.enchantHints == false or tt.lumenEnchantDone then return end
@@ -1728,6 +1839,14 @@ local function AddHints(tt)
   for i, name in ipairs(list) do
     if i > (db.enchantHintCount or 3) then break end
     tt:AddLine("  " .. name, 0.6, 1, 0.6)
+  end
+  if db.enchantOwn ~= false then
+    local own, learned = BestKnown(slot, role)
+    if own then
+      tt:AddLine("|cff7fd4ffYou can make:|r " .. own, 1, 0.82, 0)
+    elseif not learned and HasCraft() then
+      tt:AddLine("  Open your " .. HasCraft() .. " window once so Lumen learns your recipes.", 0.6, 0.6, 0.6)
+    end
   end
   tt:Show()
 end

@@ -479,6 +479,9 @@ local SECTIONS = {
         enabledIf = function() return ns.db.enchantHints ~= false end },
       { "slider", "enchantHintCount", "Suggestions per item", "refresh", min = 1, max = 3, step = 1,
         enabledIf = function() return ns.db.enchantHints ~= false end },
+      { "check", "enchantOwn", "Also show the best one I can make myself", "refresh",
+        tip = "From your Enchanting / Leatherworking recipes. Open that window once (and after learning new recipes) so Lumen can read them.",
+        enabledIf = function() return ns.db.enchantHints ~= false end },
     } },
     { "Flight timer", {
       { "check", "flightTimer", "Flight timer (time left on flight paths)", "refresh",

@@ -6,7 +6,7 @@
 local _, ns = ...
 
 local SKIP = { profiles = true, charProfiles = true, profileSolo = true, profileGroup = true,
-  boatDocks = true }
+  boatDocks = true, knownRecipes = true }
 
 local function Copy(v)
   if type(v) ~= "table" then return v end
