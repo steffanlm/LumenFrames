@@ -1039,7 +1039,7 @@ local SECTIONS = {
     { "check", "announceDrink", "Say \"Drinking\" / \"Eating\" when you start", "refresh",
       tip = "Drink buff: \"Drinking\". Food: \"Eating\". Both at once (or Refreshment): \"Eating and drinking\". Waits 2 seconds, then says one of these. At most every 20 seconds. Only in a group." },
     { "check", "announceUsed", "Say when I use a Healthstone or a healing / mana potion", "refresh",
-      tip = "\"Major Healthstone << USED >>\" in party chat. Only in a group." },
+      tip = "\"<< Healthstone used >>\", \"<< Health potion used >>\" or \"<< Mana potion used >>\" in party chat. Only in a group." },
     } },
     { "Mana box", {
     H("Mana break"),

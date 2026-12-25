@@ -949,10 +949,12 @@ end)
 
 ---------------------------------------------------------------------------
 -- Announce Healthstones and healing / mana potions you use:
--- "Major Healthstone << USED >>". Seen as one fewer in your bags right
+-- "<< Mana potion used >>". Seen as one fewer in your bags right
 -- after you cast something (so trading or deleting one says nothing).
 ---------------------------------------------------------------------------
 local USE_PATTERNS = { "Healthstone$", "Healing Potion$", "Mana Potion$" }
+local USE_TEXT = { ["Healthstone$"] = "<< Healthstone used >>", ["Healing Potion$"] = "<< Health potion used >>",
+  ["Mana Potion$"] = "<< Mana potion used >>" }
 local useCounts, lastCast = nil, 0
 local function CountUsables()
   if not (C_Container and C_Container.GetContainerNumSlots) then return nil end
@@ -964,7 +966,7 @@ local function CountUsables()
       local name = type(link) == "string" and link:match("%[(.-)%]")
       if name then
         for _, pat in ipairs(USE_PATTERNS) do
-          if name:find(pat) then out[name] = (out[name] or 0) + (Readable(info.stackCount) or 1) break end
+          if name:find(pat) then out[pat] = (out[pat] or 0) + (Readable(info.stackCount) or 1) break end
         end
       end
     end
@@ -985,7 +987,7 @@ useEv:SetScript("OnEvent", function(_, event)
     if not before or event ~= "BAG_UPDATE_DELAYED" then return end
     if not ns.db or ns.db.announceUsed == false or GetTime() - lastCast > 3 then return end
     for name, n in pairs(before) do
-      if (now[name] or 0) < n then Announce(name .. " << USED >>") return end
+      if (now[name] or 0) < n then Announce(USE_TEXT[name]) return end
     end
   end)
 end)
