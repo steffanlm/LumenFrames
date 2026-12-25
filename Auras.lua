@@ -526,6 +526,23 @@ function ns.PlacePom(btn)
 end
 
 ns.FindPom = function(unit) return FindPom(unit) end
+-- Did you (or your pet) cast this buff? Some clients ignore the PLAYER
+-- filter token and isFromPlayerOrPlayerPet can be missing, so also check
+-- the caster and whether the spell is one of yours. Fully hidden: trust
+-- the game's filter.
+local function IsMine(aura)
+  local from = Readable(aura.isFromPlayerOrPlayerPet)
+  if from == true then return true end
+  local src = Readable(aura.sourceUnit)
+  if src == "player" or src == "pet" or src == "vehicle" then return true end
+  if from == false or (src ~= nil and src ~= "") then return false end
+  local id = Readable(aura.spellId)
+  if id == nil then return true end
+  if POM_IDS[id] then return true end
+  if IsPlayerSpell and IsPlayerSpell(id) then return true end
+  if IsSpellKnown and IsSpellKnown(id) then return true end
+  return false
+end
 local function UpdatePom(btn, unit)
   local db = ns.db
   local f = btn.pom
@@ -772,7 +789,7 @@ function ns.UpdateAuras(btn)
     for _, aura in ipairs(mine) do
       -- Only yours unless "all": some clients ignore the PLAYER filter token
       -- (Battle Shout showed on party frames, 2026-12-25).
-      local notMine = not all and aura.isFromPlayerOrPlayerPet == false
+      local notMine = not all and not IsMine(aura)
       local long = IsLongBuff(btn, aura)
       local skip = notMine or (party and IsTracking(btn, aura)) or (hotsOnly and long)
         or (pomId and Readable(aura.auraInstanceID) == pomId) -- shown by its own marker

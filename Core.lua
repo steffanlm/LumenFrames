@@ -260,7 +260,7 @@ ns.defaults = {
   targetEnemyText = "percent", -- health text on enemies: "same", "percent", "current", "deficit", "none"
   targetOnlyMyDebuffs = true,  -- enemies: only debuffs you applied
   targetMaxDebuffs = 6, targetMaxBuffs = 6,
-  targetAllBuffs = true,
+  targetAllBuffs = false,
   partySplitBuffs = true,      -- party frames: HoTs on one line, long buffs (Fortitude...) on another
   partyAllBuffs = false, partyHotsOnly = true,       -- party frames: every buff (Fortitude, Mark of the Wild...), not only yours       -- friendly target: every buff, not only yours
   targetDebuffPos = "below", targetBuffPos = "below",
@@ -423,6 +423,10 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.pomOnlyMine, d.partyBuffPos = false, true, "right"
       d.partyHotsV2 = true
+    end
+    if not LumenFramesDB.onlyMineV1 then -- user: "only things I cast must be shown" (target frame too)
+      LumenFramesDB.targetAllBuffs, LumenFramesDB.playerAllBuffs, LumenFramesDB.partyAllBuffs = false, false, false
+      LumenFramesDB.onlyMineV1 = true
     end
     if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
       local d = LumenFramesDB
