@@ -350,11 +350,65 @@ local function UpdateUnit(unit)
   if ov.pulseOn and aggroUp and r then ov.pulse:Play() else ov.pulse:Stop() end
 end
 
+-- Prayer of Mending on friendly players' nameplates: its icon left of the
+-- name with the jumps left. (The game blocks friendly plates in dungeons.)
+local function PomOn() return ns.db.npPom ~= false and ns.db.pomIndicator ~= false end
+local function UpdatePomPlate(unit)
+  local plate = PlateFor(unit)
+  if not plate then return end
+  local f = plate.lumenPom
+  local R = Readable
+  local friendly = R(UnitIsPlayer(unit)) and R(UnitCanAttack("player", unit)) == false
+  if not PomOn() or not friendly or not ns.FindPom then if f then f:Hide() end return end
+  local aura, unsure = ns.FindPom(unit)
+  if not aura then
+    if f and (not unsure or (f.expires and GetTime() > f.expires)) then f:Hide() end
+    return
+  end
+  if not f then
+    local ok
+    ok, f = pcall(CreateFrame, "Frame", nil, plate.UnitFrame or plate)
+    if not ok then return end
+    if f.SetIgnoreParentAlpha then f:SetIgnoreParentAlpha(true) end
+    f.tex = f:CreateTexture(nil, "ARTWORK")
+    f.tex:SetAllPoints()
+    f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.border = f:CreateTexture(nil, "BORDER")
+    f.border:SetPoint("TOPLEFT", -1, 1)
+    f.border:SetPoint("BOTTOMRIGHT", 1, -1)
+    f.border:SetColorTexture(1, 0.85, 0.2, 1)
+    f.count = f:CreateFontString(nil, "OVERLAY")
+    f.count:SetPoint("CENTER", 0, 0)
+    f.count:SetShadowOffset(1, -1)
+    plate.lumenPom = f
+  end
+  local size = ns.db.npPomSize or 18
+  f:SetSize(size, size)
+  f:SetFrameLevel(((plate.UnitFrame or plate):GetFrameLevel() or 1) + 31)
+  f:ClearAllPoints()
+  local name = PlateName(plate)
+  if name then f:SetPoint("RIGHT", name, "LEFT", -3, 0) else f:SetPoint("BOTTOM", plate, "TOP", 0, 2) end
+  f.tex:SetTexture(aura.icon or 135944)
+  f.count:SetFont(STANDARD_TEXT_FONT, math.max(9, math.floor(size * 0.7)), "THICKOUTLINE")
+  local shown = false
+  if C_UnitAuras.GetAuraApplicationDisplayCount then
+    local ok, text = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, unit, aura.auraInstanceID, 1, 99)
+    if ok then f.count:SetText(text) shown = true end
+  end
+  if not shown then
+    local n = R(aura.applications)
+    f.count:SetText((n and n > 0) and n or "")
+  end
+  local exp = R(aura.expirationTime)
+  f.expires = (exp and exp > 0) and exp or (GetTime() + 30)
+  f:Show()
+end
+
 local function UpdateAllPlates()
   if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
   for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
     local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-    if unit then UpdateUnit(unit) end
+    if unit then UpdateUnit(unit) ns.SafeCall("nameplate pom", UpdatePomPlate, unit) end
   end
 end
 
@@ -371,16 +425,20 @@ ev:SetScript("OnEvent", function(_, event, unit)
     local plate = PlateFor(unit)
     local ov = plate and overlays[plate]
     if ov then HideAll(ov) end
+    if plate and plate.lumenPom then plate.lumenPom:Hide() end
+  elseif event == "UNIT_AURA" then
+    if unit and unit:find("^nameplate") then ns.SafeCall("nameplate pom", UpdatePomPlate, unit) end
   elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" or event == "RAID_TARGET_UPDATE" then
     UpdateAllPlates()
   elseif unit and unit:find("^nameplate") then
     UpdateUnit(unit)
+    if event == "NAME_PLATE_UNIT_ADDED" then ns.SafeCall("nameplate pom", UpdatePomPlate, unit) end
   elseif event == "UNIT_THREAT_LIST_UPDATE" or event == "UNIT_THREAT_SITUATION_UPDATE" then
     UpdateAllPlates()
   end
 end)
 for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-    "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "RAID_TARGET_UPDATE" }) do
+    "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "RAID_TARGET_UPDATE", "UNIT_AURA" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 -- Threat shifts don't always fire an event for every plate: refresh in combat.

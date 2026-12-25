@@ -816,6 +816,11 @@ local SECTIONS = {
       enabledIf = function() return ns.db.npMarker end },
     { "slider", "npMarkerY", "Marker: nudge down / up", "nameplates", min = -40, max = 40, step = 1,
       enabledIf = function() return ns.db.npMarker end },
+    H("Prayer of Mending"),
+    { "check", "npPom", "Show Prayer of Mending on friendly players' nameplates", "nameplates",
+      tip = "Its icon left of their name, with the jumps left. The game hides friendly nameplates' details in dungeons." },
+    { "slider", "npPomSize", "Prayer of Mending: icon size", "nameplates", min = 10, max = 36, step = 1,
+      enabledIf = function() return ns.db.npPom ~= false end },
   } },
   { "Colors", {
     H(BOTH),

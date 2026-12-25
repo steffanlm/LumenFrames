@@ -93,7 +93,7 @@ ns.defaults = {
   boatRange = 100, boatSize = 14,
   boatChat = true,             -- say in chat when a boat departure / arrival is noted
   pomIndicator = true,         -- Prayer of Mending marker with jumps left
-  pomOnlyMine = false, pomPos = "MISSING", pomSize = 16, pomX = 0, pomY = 0,
+  npPom = true, npPomSize = 18, pomOnlyMine = false, pomPos = "MISSING", pomSize = 16, pomX = 0, pomY = 0,
 
   buffSize = 14, maxBuffs = 5, -- your own buffs / HoTs on the unit
   partyBuffPos = "inside",     -- "inside", "below" or "above"

@@ -507,6 +507,7 @@ function ns.PlacePom(btn)
   f:SetFrameLevel((btn.overlay or btn):GetFrameLevel() + 5)
 end
 
+ns.FindPom = function(unit) return FindPom(unit) end
 local function UpdatePom(btn, unit)
   local db = ns.db
   local f = btn.pom
