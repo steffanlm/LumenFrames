@@ -303,7 +303,7 @@ ns.defaults = {
   player_missingWhere = "inside", player_missingPos = "LEFT", player_missingX = 6, player_missingY = 1, player_missingSize = 14,
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
-  missingClickCast = true, debuffClickDispel = true, missingConsumables = true, consumeRemindMins = 10, targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "chime", dispelAlertFlash = true, dispelAlertGroupOnly = true,
+  missingClickCast = true, debuffClickDispel = true, missingConsumables = true, consumeRemindMins = 10, targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "click", dispelAlertFlash = true, dispelAlertGroupOnly = true,
   cdBar = true, cdBarGroup = true, cdBarGroupOnly = false, cdBarSize = 30, aggroAlert = true, aggroAlertSound = true, aggroAlertText = true, aggroAlertGlow = true, ghostMarker = true, autoRank = true, rankTooltip = true,
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, announceCC = true, announceCCStun = true, showName = true, sleepRemind = true, hoverLocation = true, hoverDistance = true, hoverTravel = true, enchantHints = true, enchantOwn = true, enchantBetter = true, enchantRole = "auto", enchantHintCount = 3, sleepWarn = true, sleepWarnMins = 10, minimapButton = true, minimapAngle = 210, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,
@@ -433,6 +433,12 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.partyHotsOnly, d.partyShowBuffs, d.partyBuffPos, d.pomPos = false, true, true, "inside", "HOTS"
       d.partyHotsV1 = true
+    end
+    if not LumenFramesDB.dispelSoftV1 then -- user: the chime was annoying too; a soft click
+      if LumenFramesDB.dispelAlertSound == nil or LumenFramesDB.dispelAlertSound == "chime" or LumenFramesDB.dispelAlertSound == "ping" then
+        LumenFramesDB.dispelAlertSound = "click"
+      end
+      LumenFramesDB.dispelSoftV1, LumenFramesDB.dispelChimeV1 = true, true
     end
     if not LumenFramesDB.dispelChimeV1 then -- user: the ping sounded like a map marker
       if LumenFramesDB.dispelAlertSound == nil or LumenFramesDB.dispelAlertSound == "ping" then LumenFramesDB.dispelAlertSound = "chime" end

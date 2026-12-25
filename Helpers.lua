@@ -1515,8 +1515,16 @@ aggroEv:SetScript("OnEvent", function() ns.SafeCall("aggro alert", CheckAggro) e
 -- debuff you can remove. Each debuff alerts once (by its aura id when the
 -- game shows it), and at most one sound every 2 seconds.
 ---------------------------------------------------------------------------
+local SK = SOUNDKIT or {}
 local DISPEL_SOUNDS = { ping = 3175, warning = 8959, whisper = 3081, ready = 8960,
-  chime = (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_2) or 12867 } -- chime: a bell, nothing like a ping
+  chime = SK.ALARM_CLOCK_WARNING_2 or 12867,
+  -- Soft, short ones (user found the chime annoying, 2026-12-25):
+  click = SK.IG_MAINMENU_OPTION_CHECKBOX_ON or 856, page = SK.IG_CHARACTER_INFO_TAB or 841,
+  coin = SK.LOOT_WINDOW_COIN_SOUND or 120, book = SK.IG_SPELLBOOK_OPEN or 829 }
+function ns.PlayDispelSound(key)
+  local snd = DISPEL_SOUNDS[key or ""]
+  if snd then pcall(PlaySound, snd, "Master") end
+end
 local dispelSeen = setmetatable({}, { __mode = "k" }) -- btn -> { had = bool, ids = {} }
 local lastDispelSound = 0
 
@@ -1551,7 +1559,9 @@ function ns.DispelAlert(btn, unit, aura)
   if db.locked == false then return end -- test mode shows fake debuffs
   local st = dispelSeen[btn]
   if not st then st = { had = false, ids = {} } dispelSeen[btn] = st end
-  if aura and ns.DispelSure and not ns.DispelSure(aura) then aura = nil end -- not surely yours: no alert
+  -- Not surely yours (type hidden right now): no alert, but keep the memory,
+  -- so the same debuff doesn't alert again when its type shows up.
+  if aura and ns.DispelSure and not ns.DispelSure(aura) then return end
   if not aura then st.had = false wipe(st.ids) return end
   local id = Readable(aura.auraInstanceID)
   local new
@@ -1565,7 +1575,7 @@ function ns.DispelAlert(btn, unit, aura)
   if not new then return end
   if db.dispelAlertGroupOnly ~= false and not IsInGroup() then return end
   if db.dispelAlertFlash ~= false then DispelFlash(btn) end
-  local snd = DISPEL_SOUNDS[db.dispelAlertSound or "chime"]
+  local snd = DISPEL_SOUNDS[db.dispelAlertSound or "click"]
   if snd and GetTime() - lastDispelSound > 2 then
     lastDispelSound = GetTime()
     pcall(PlaySound, snd, "Master")
