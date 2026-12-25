@@ -1690,8 +1690,8 @@ local ENCH = {
     OFFHAND = { "Enchant Off-Hand - Excellent Spirit" },
   },
   caster = {
-    HEAD = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)" },
-    LEGS = { "Arcanum of Focus", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
+    HEAD = { "Arcanum of Focus (Zul'Gurub)", "Lesser Arcanum of Rumination (Dire Maul)" },
+    LEGS = { "Arcanum of Focus (Zul'Gurub)", "Lesser Arcanum of Rumination (Dire Maul)", KIT },
     SHOULDER = { "Zandalar Signet of Mojo (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Subtlety", "Enchant Cloak - Superior Defense" },
     CHEST = { "Enchant Chest - Greater Stats", "Enchant Chest - Major Intellect", KIT },
@@ -1728,8 +1728,8 @@ local ENCH = {
     WEAPON2H = { "Enchant 2H Weapon - Agility", "Enchant Weapon - Crusader" },
   },
   tank = {
-    HEAD = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection" },
-    LEGS = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection", KIT },
+    HEAD = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection (Zul'Gurub)" },
+    LEGS = { "Lesser Arcanum of Constitution (Dire Maul)", "Arcanum of Protection (Zul'Gurub)", KIT },
     SHOULDER = { "Zandalar Signet of Might (Zul'Gurub)" },
     BACK = { "Enchant Cloak - Superior Defense", "Enchant Cloak - Agility" },
     CHEST = { "Enchant Chest - Major Stamina", "Enchant Chest - Greater Stats", KIT },
@@ -1916,13 +1916,19 @@ local function HasCraft()
 end
 ns.EnchantScore = RecipeScore -- for /lumen tests
 
--- Reputation some suggestions need. Matched as plain text in the name.
+-- What some suggestions need: reputation (faction id, standing) and your
+-- level. From QuestieDB (Forever): ZG class enchant quests need level 58 and
+-- Zandalar Tribe Friendly; "The Savage Guard" arcanums (Focus / Rapidity /
+-- Protection) level 60 and Zandalar Honored; Dire Maul librams level 50;
+-- Rugged Armor Kit level 40. Signets: Zandalar Exalted (vendor).
 local REP_REQ = {
-  { "Zandalar Signet", 270, 8 },          -- shoulder signets: Zandalar Tribe Exalted
-  { "(Zul'Gurub)", 270, 5 },              -- class head/leg enchant: Zandalar Tribe Friendly
-  { "Arcanum of Focus", 529, 7 },         -- Argent Dawn Revered
-  { "Arcanum of Rapidity", 529, 7 },
-  { "Arcanum of Protection", 529, 7 },
+  { "Zandalar Signet", 270, 8 },
+  { "Arcanum of Focus (Zul'Gurub)", 270, 6, 60 },     -- before "(Zul'Gurub)": these say ZG too
+  { "Arcanum of Rapidity", 270, 6, 60 },
+  { "Arcanum of Protection (Zul'Gurub)", 270, 6, 60 },
+  { "(Zul'Gurub)", 270, 5, 58 },
+  { "Lesser Arcanum", nil, nil, 50 },
+  { "Rugged Armor Kit", nil, nil, 40 },
 }
 local FACTION_NAME = { [270] = "Zandalar Tribe", [529] = "Argent Dawn" }
 local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
@@ -1940,10 +1946,18 @@ end
 local function Needs(name)
   for _, r in ipairs(REP_REQ) do
     if name:find(r[1], 1, true) then
-      local have, fname = Standing(r[2])
-      if have and have >= r[3] then return nil end
-      return ("needs %s with %s (you: %s)"):format(STANDING[r[3]], fname or FACTION_NAME[r[2]] or "?",
-        have and STANDING[have] or "not met yet")
+      local out = {}
+      local lvl = Readable(UnitLevel("player")) or 1
+      if r[4] and lvl < r[4] then out[#out + 1] = ("level %d (you: %d)"):format(r[4], lvl) end
+      if r[2] then
+        local have, fname = Standing(r[2])
+        if not (have and have >= r[3]) then
+          out[#out + 1] = ("%s with %s (you: %s)"):format(STANDING[r[3]], fname or FACTION_NAME[r[2]] or "?",
+            have and STANDING[have] or "not met yet")
+        end
+      end
+      if #out == 0 then return nil end
+      return "needs " .. table.concat(out, " and ")
     end
   end
 end
