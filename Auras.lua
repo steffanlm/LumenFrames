@@ -482,6 +482,16 @@ function ns.PlacePom(btn)
   f:ClearAllPoints()
   local pos = db.pomPos or "MISSING"
   local nx, ny = db.pomX or 0, db.pomY or 0
+  if pos == "HOTS" and btn.buffs and btn.buffs[1] and not btn.kind then
+    -- Party: in the HoT row inside the frame, in the next free icon spot.
+    local n = 0
+    for i, ic in ipairs(btn.buffs) do if ic:IsShown() then n = i else break end end
+    local slot = btn.buffs[math.min(n + 1, #btn.buffs)]
+    f:SetPoint("CENTER", slot, "CENTER", nx, ny)
+    f:SetFrameLevel(slot:GetFrameLevel() + 1)
+    return
+  end
+  if pos == "HOTS" then pos = "MISSING" end
   if pos == "MISSING" and btn.missing and not btn.isPet then
     local last = btn.missing:IsShown() and btn.missing or nil
     if last and btn.missingExtra then
@@ -518,7 +528,8 @@ local function UpdatePom(btn, unit)
     if f and f:IsShown() and f.expires and GetTime() > f.expires then f:Hide() end
     return
   end
-  if not aura then if f then f:Hide() end return end
+  if not aura then btn.pomInstance = nil if f then f:Hide() end return end
+  btn.pomInstance = Readable(aura.auraInstanceID)
   f = PomWidget(btn)
   local size = db.pomSize or 16
   f:SetSize(size, size)
@@ -748,8 +759,13 @@ function ns.UpdateAuras(btn)
   end
   if mine then
     btn.buffReadRefused = nil
+    local hotsOnly = party and db.partyHotsOnly ~= false
+    local pomId = db.pomIndicator ~= false and btn.pomInstance
     for _, aura in ipairs(mine) do
-      local icon = not (party and IsTracking(btn, aura)) and Slot(split and IsLongBuff(btn, aura))
+      local long = IsLongBuff(btn, aura)
+      local skip = (party and IsTracking(btn, aura)) or (hotsOnly and long)
+        or (pomId and Readable(aura.auraInstanceID) == pomId) -- shown by its own marker
+      local icon = not skip and Slot(split and long)
       if icon then
         ShowAura(icon, unit, aura)
         icon:SetBackdropBorderColor(0, 0, 0, 1)
@@ -760,7 +776,9 @@ function ns.UpdateAuras(btn)
     -- your own casts instead.
     btn.buffReadRefused = true
     for _, e in ipairs(T.GetHoTs(unit, all) or {}) do
-      local icon = not (party and TRACKING[e.id]) and Slot(e.dur == 0 or e.dur >= LONG_BUFF)
+      local long = e.dur == 0 or e.dur >= LONG_BUFF
+      local skip = (party and TRACKING[e.id]) or (party and db.partyHotsOnly ~= false and long)
+      local icon = not skip and Slot(long)
       if icon then
         icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
       icon.tex:SetTexture(e.icon)
@@ -774,6 +792,7 @@ function ns.UpdateAuras(btn)
   end
   for i = b + 1, #btn.buffs do btn.buffs[i]:Hide() end
   if btn.buffs2 then for i = b2 + 1, #btn.buffs2 do btn.buffs2[i]:Hide() end end
+  if btn.pom and ns.PlacePom then ns.PlacePom(btn) end -- after the HoT row is known
 
   -- Missing group buffs (out of combat only; Helpers.lua) --
   if ns.UpdateMissingBuffs then

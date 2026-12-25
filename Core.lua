@@ -93,7 +93,7 @@ ns.defaults = {
   boatRange = 100, boatSize = 14,
   boatChat = true,             -- say in chat when a boat departure / arrival is noted
   pomIndicator = true,         -- Prayer of Mending marker with jumps left
-  npPom = true, npPomSize = 18, pomOnlyMine = false, pomPos = "MISSING", pomSize = 16, pomX = 0, pomY = 0,
+  npPom = true, npPomSize = 18, pomOnlyMine = false, pomPos = "HOTS", pomSize = 16, pomX = 0, pomY = 0,
 
   buffSize = 14, maxBuffs = 5, -- your own buffs / HoTs on the unit
   partyBuffPos = "inside",     -- "inside", "below" or "above"
@@ -262,7 +262,7 @@ ns.defaults = {
   targetMaxDebuffs = 6, targetMaxBuffs = 6,
   targetAllBuffs = true,
   partySplitBuffs = true,      -- party frames: HoTs on one line, long buffs (Fortitude...) on another
-  partyAllBuffs = true,        -- party frames: every buff (Fortitude, Mark of the Wild...), not only yours       -- friendly target: every buff, not only yours
+  partyAllBuffs = false, partyHotsOnly = true,       -- party frames: every buff (Fortitude, Mark of the Wild...), not only yours       -- friendly target: every buff, not only yours
   targetDebuffPos = "below", targetBuffPos = "below",
   targetCastbar = true, targetCastHeight = 14,
   targetCastX = 0, targetCastY = 0, targetCastWidth = 0, -- width 0 = same as the frame
@@ -409,6 +409,11 @@ f:SetScript("OnEvent", function(_, event, arg1)
     if not LumenFramesDB.pomNextToMissingV1 then -- user asked: PoM beside the missing-buff icons
       if LumenFramesDB.pomPos == nil or LumenFramesDB.pomPos == "TOPRIGHT" then LumenFramesDB.pomPos = "MISSING" end
       LumenFramesDB.pomNextToMissingV1 = true
+    end
+    if not LumenFramesDB.partyHotsV1 then -- user asked: party frames show only HoTs + PoM, inside the frame
+      local d = LumenFramesDB
+      d.partyAllBuffs, d.partyHotsOnly, d.partyShowBuffs, d.partyBuffPos, d.pomPos = false, true, true, "inside", "HOTS"
+      d.partyHotsV1 = true
     end
     if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
       local d = LumenFramesDB
