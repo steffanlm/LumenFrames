@@ -948,6 +948,49 @@ anEv:SetScript("OnEvent", function(_, event)
 end)
 
 ---------------------------------------------------------------------------
+-- Announce Healthstones and healing / mana potions you use:
+-- "Major Healthstone << USED >>". Seen as one fewer in your bags right
+-- after you cast something (so trading or deleting one says nothing).
+---------------------------------------------------------------------------
+local USE_PATTERNS = { "Healthstone$", "Healing Potion$", "Mana Potion$" }
+local useCounts, lastCast = nil, 0
+local function CountUsables()
+  if not (C_Container and C_Container.GetContainerNumSlots) then return nil end
+  local out = {}
+  for bag = 0, 4 do
+    for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      local link = info and Readable(info.hyperlink)
+      local name = type(link) == "string" and link:match("%[(.-)%]")
+      if name then
+        for _, pat in ipairs(USE_PATTERNS) do
+          if name:find(pat) then out[name] = (out[name] or 0) + (Readable(info.stackCount) or 1) break end
+        end
+      end
+    end
+  end
+  return out
+end
+local useEv = CreateFrame("Frame")
+useEv:RegisterEvent("BAG_UPDATE_DELAYED")
+useEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+useEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+useEv:SetScript("OnEvent", function(_, event)
+  if event == "UNIT_SPELLCAST_SUCCEEDED" then lastCast = GetTime() return end
+  ns.SafeCall("used announce", function()
+    local now = CountUsables()
+    if not now then return end
+    local before = useCounts
+    useCounts = now
+    if not before or event ~= "BAG_UPDATE_DELAYED" then return end
+    if not ns.db or ns.db.announceUsed == false or GetTime() - lastCast > 3 then return end
+    for name, n in pairs(before) do
+      if (now[name] or 0) < n then Announce(name .. " << USED >>") return end
+    end
+  end)
+end)
+
+---------------------------------------------------------------------------
 -- Announce crowd control on you: "Silenced", "Polymorphed" (you can't heal)
 ---------------------------------------------------------------------------
 -- Loss-of-control types that stop you casting heals.
