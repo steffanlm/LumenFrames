@@ -465,7 +465,8 @@ local function FindPom(unit)
   if C_UnitAuras.GetUnitAuraBySpellID then
     for id in pairs(POM_IDS) do
       local ok, a = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, id)
-      if ok and a and (not onlyMine or a.isFromPlayerOrPlayerPet == true) then return a end
+      -- Caster hidden (combat): count it as yours; only "not yours" for sure skips it.
+      if ok and a and (not onlyMine or Readable(a.isFromPlayerOrPlayerPet) ~= false) then return a end
     end
   end
   local list = QueryAuras(unit, onlyMine and "HELPFUL|PLAYER" or "HELPFUL", 40)
@@ -824,6 +825,7 @@ function ns.UpdateAuras(btn)
     for _, e in ipairs(T.GetHoTs(unit, all) or {}) do
       local long = e.dur == 0 or e.dur >= LONG_BUFF
       local skip = (party and TRACKING[e.id]) or (party and db.partyHotsOnly ~= false and long)
+        or (POM_IDS[e.id] and db.pomIndicator ~= false and btn.pom and btn.pom:IsShown()) -- has its own icon
       local icon = not skip and Slot(long)
       if icon then
         icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
