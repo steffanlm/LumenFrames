@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 buffs-4"
+ns.BUILD = "2026-12-25 buffs-5"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -10,6 +10,24 @@ ns.BUILD = "2026-12-25 buffs-4"
 -- fileID) but must never compare, do math on, or index tables with them.
 ---------------------------------------------------------------------------
 local issecretvalue = issecretvalue
+
+-- Is this a spell you know (any rank)? By id, else by name. Used to tell
+-- your own buffs from others': Forever marked a shaman's Maelstrom Weapon
+-- as "from player" (2026-12-25), so the caster flag alone isn't enough.
+local POM_AURA = { [41635] = true, [33076] = true, [225275] = true }
+function ns.KnownSpell(id, name)
+  if type(id) == "number" then
+    if POM_AURA[id] then return true end
+    if IsPlayerSpell and IsPlayerSpell(id) then return true end
+    if IsSpellKnown and IsSpellKnown(id) then return true end
+  end
+  if type(name) == "string" and C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, name)
+    local sid = ok and info and ns.Readable(info.spellID)
+    if type(sid) == "number" and IsPlayerSpell and IsPlayerSpell(sid) then return true end
+  end
+  return false
+end
 
 function ns.IsSecret(v)
   return issecretvalue ~= nil and issecretvalue(v) or false

@@ -527,21 +527,19 @@ function ns.PlacePom(btn)
 end
 
 ns.FindPom = function(unit) return FindPom(unit) end
--- Did you (or your pet) cast this buff? Some clients ignore the PLAYER
--- filter token and isFromPlayerOrPlayerPet can be missing, so also check
--- the caster and whether the spell is one of yours. Fully hidden: nil.
+-- Did you cast this buff? Needs both: the game says you're the caster AND
+-- it's a spell you know (the caster flag alone let a shaman's Maelstrom
+-- Weapon through, 2026-12-25). true / false, or nil when hidden.
 local function IsMine(aura)
   local from = Readable(aura.isFromPlayerOrPlayerPet)
-  if from == true then return true end
   local src = Readable(aura.sourceUnit)
-  if src == "player" or src == "pet" or src == "vehicle" then return true end
-  if from == false or (src ~= nil and src ~= "") then return false end
-  local id = Readable(aura.spellId)
-  if id == nil then return nil end -- all hidden: can't tell
-  if POM_IDS[id] then return true end
-  if IsPlayerSpell and IsPlayerSpell(id) then return true end
-  if IsSpellKnown and IsSpellKnown(id) then return true end
-  return false
+  if from == false then return false end
+  if src ~= nil and src ~= "" and src ~= "player" and src ~= "pet" and src ~= "vehicle" then return false end
+  local id, name = Readable(aura.spellId), Readable(aura.name)
+  if id == nil and name == nil then return nil end
+  if not ns.KnownSpell(id, name) then return false end
+  if from == true or src == "player" or src == "pet" or src == "vehicle" then return true end
+  return nil -- your spell, but the caster is hidden: could be another priest's
 end
 local function UpdatePom(btn, unit)
   local db = ns.db

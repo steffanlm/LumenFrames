@@ -311,7 +311,8 @@ function T.Snapshot(unit)
     if not a then break end
     local id, dur, exp = Readable(a.spellId), Readable(a.duration), Readable(a.expirationTime)
     if id then
-      local mine = Readable(a.isFromPlayerOrPlayerPet) == true or Readable(a.sourceUnit) == "player"
+      local mine = (Readable(a.isFromPlayerOrPlayerPet) == true or Readable(a.sourceUnit) == "player")
+        and ns.KnownSpell(id, Readable(a.name)) -- the caster flag alone isn't reliable on Forever
       local e = { id = id, icon = Readable(a.icon) or a.icon, mine = mine, dur = 0, start = now }
       if dur and exp and dur > 0 then e.start, e.dur = exp - dur, dur end
       list[#list + 1] = e
