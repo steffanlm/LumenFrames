@@ -141,12 +141,103 @@ function ns.UnitDistance(unit)
   return nil
 end
 
+-- How a group member travels right now: "on a flight", "on a boat",
+-- "mounted", or nil (on foot / unknown). The game tells addons little about
+-- other players, so besides UnitOnTaxi and mount buffs Lumen samples their
+-- map position each second and goes by speed:
+--   over 22 yd/s = flight path (an epic mount does 14);
+--   steady 8.5-14 yd/s with no mount or speed buff readable = boat/zeppelin.
+local track = {} -- unit token -> { {t, cont, x, y}, ... } newest last
+local SPEED_BUFF = { ["Travel Form"] = true, ["Ghost Wolf"] = true, ["Aspect of the Cheetah"] = true,
+  ["Aspect of the Pack"] = true, ["Sprint"] = true, ["Cat Form"] = true, ["Swim Speed"] = true }
+local sampler = CreateFrame("Frame")
+local acc = 0
+sampler:SetScript("OnUpdate", function(_, el)
+  acc = acc + el
+  if acc < 1 then return end
+  acc = 0
+  if not ns.db or ns.db.hoverDistance == false or not IsInGroup() then wipe(track) return end
+  local t = GetTime()
+  local prefix, n = "party", 4
+  if IsInRaid() then prefix, n = "raid", GetNumGroupMembers() end
+  for i = 1, n do
+    local u = prefix .. i
+    if UnitExists(u) then
+      local c, x, y = WorldPos(u)
+      local list = track[u] or {}
+      track[u] = list
+      if c then list[#list + 1] = { t, c, x, y } else wipe(list) end
+      while #list > 6 do table.remove(list, 1) end
+    else
+      track[u] = nil
+    end
+  end
+end)
+local function Speeds(unit)
+  for u, list in pairs(track) do
+    if ns.Readable(UnitIsUnit(unit, u)) and #list >= 4 then
+      local v = {}
+      for i = #list - 2, #list do
+        local a, b = list[i - 1], list[i]
+        if not a or a[2] ~= b[2] or b[1] - a[1] > 4 then return nil end
+        v[#v + 1] = math.sqrt((b[3] - a[3]) ^ 2 + (b[4] - a[4]) ^ 2) / (b[1] - a[1])
+      end
+      return math.min(unpack(v)), math.max(unpack(v))
+    end
+  end
+end
+local function MountOrSpeedBuff(unit)
+  -- true = mount buff, "speed" = a speed buff, false = none, nil = can't tell
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+  local R, found = ns.Readable, false
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+    if not ok then return nil end
+    if not a then break end
+    local id, name = R(a.spellId), R(a.name)
+    if not id and not name then return nil end -- hidden (combat)
+    if id and C_MountJournal and C_MountJournal.GetMountFromSpell then
+      local ok2, m = pcall(C_MountJournal.GetMountFromSpell, id)
+      if ok2 and R(m) then return true end
+    end
+    if name and SPEED_BUFF[name] then found = "speed" end
+  end
+  return found
+end
+function ns.UnitTravel(unit)
+  local R = ns.Readable
+  if not unit or not R(UnitExists(unit)) or not R(UnitIsPlayer(unit)) then return nil end
+  if R(UnitIsUnit(unit, "player")) then
+    if UnitOnTaxi("player") then return "on a flight" end
+    if ns.OnBoat and ns.OnBoat() then return "on a boat" end
+    if IsMounted() then return "mounted" end
+    return nil
+  end
+  local ok, taxi = pcall(UnitOnTaxi, unit)
+  if ok and R(taxi) then return "on a flight" end
+  local mount = MountOrSpeedBuff(unit)
+  local lo, hi = Speeds(unit)
+  if hi and lo > 22 then return "on a flight" end
+  if mount == true then return "mounted" end
+  -- Next to you while you're on a boat: on it too.
+  if ns.OnBoat and ns.OnBoat() and R(UnitIsVisible(unit)) then return "on a boat" end
+  -- Moving across the map while not moving by themselves = carried.
+  if lo and lo >= 4 and GetUnitSpeed then
+    local ok2, own = pcall(GetUnitSpeed, unit)
+    if ok2 and R(own) == 0 then return "on a boat" end
+  end
+  if mount == false and lo and lo >= 8.5 and hi <= 14 and (hi - lo) / hi <= 0.15 then return "on a boat" end
+  return nil
+end
+
 local function ShowBindingTooltip(btn)
   local db = ns.db
   local unit = btn.unit or btn:GetAttribute("unit")
   local where = db.hoverLocation ~= false and ns.UnitLocation(unit) or nil
   local dist = db.hoverDistance ~= false and ns.UnitDistance(unit) or nil
   if dist then where = where and (where .. " - " .. dist) or dist end
+  local how = db.hoverTravel ~= false and ns.UnitTravel(unit) or nil
+  if how then where = where and (where .. " - " .. how) or how end
   local bindingsOn = db.bindingTooltip and not (db.bindingTooltipCombat == false and InCombatLockdown())
   local list = {}
   for _, b in ipairs(db.bindings or {}) do

@@ -588,3 +588,6 @@ end)
 if ns.ApplyLock then
   hooksecurefunc(ns, "ApplyLock", function() if ns.db then Place() Update() end end)
 end
+
+-- For the hover tooltip (Bindings.lua): are you being carried by a boat now?
+function ns.OnBoat() return ride ~= nil end

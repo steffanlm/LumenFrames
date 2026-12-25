@@ -355,6 +355,8 @@ local SECTIONS = {
         tip = "Adds the zone (and subzone when they're near you) to the tooltip on party, raid and target frames." },
       { "check", "hoverDistance", "Show how far away a group member is when I hover their frame", "refresh",
         tip = "Yards next to their location. Inside dungeons the game gives no positions, so it only says within or over 40 yards." },
+      { "check", "hoverTravel", "Show if they're on a flight, on a boat or mounted", "refresh",
+        tip = "Added after the distance. Nothing is shown when they're on foot. For other players a boat is guessed from their speed." },
       { "check", "minimapButton", "Show the minimap button", nil,
         get = function() return ns.db.minimapButton ~= false end,
         set = function(v) ns.db.minimapButton = v if ns.ApplyMinimapButton then ns.ApplyMinimapButton() end end,
