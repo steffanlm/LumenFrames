@@ -80,6 +80,14 @@ local function FilterDispellable(unit, maxCount)
   end
   return {}
 end
+-- For the dispel alert: is this debuff surely yours to remove? With the
+-- strict filter, yes; with the loose "HARMFUL|RAID" fallback (every raid
+-- debuff) only when its type is readable and one you can dispel.
+function ns.DispelSure(aura)
+  if dispelFilter == "HARMFUL|RAID_PLAYER_DISPELLABLE" then return true end
+  local t = aura and Readable(aura.dispelName)
+  return t ~= nil and ns.dispelTypes and ns.dispelTypes[t] and true or false
+end
 -- The game's filter, plus any debuff whose type we can read and can remove.
 -- (The filter missed Magic debuffs in Zul'Farrak, 2026-12-22.)
 local function GetDispellable(unit, maxCount)
@@ -762,8 +770,11 @@ function ns.UpdateAuras(btn)
     local hotsOnly = party and db.partyHotsOnly ~= false
     local pomId = db.pomIndicator ~= false and btn.pomInstance
     for _, aura in ipairs(mine) do
+      -- Only yours unless "all": some clients ignore the PLAYER filter token
+      -- (Battle Shout showed on party frames, 2026-12-25).
+      local notMine = not all and aura.isFromPlayerOrPlayerPet == false
       local long = IsLongBuff(btn, aura)
-      local skip = (party and IsTracking(btn, aura)) or (hotsOnly and long)
+      local skip = notMine or (party and IsTracking(btn, aura)) or (hotsOnly and long)
         or (pomId and Readable(aura.auraInstanceID) == pomId) -- shown by its own marker
       local icon = not skip and Slot(split and long)
       if icon then

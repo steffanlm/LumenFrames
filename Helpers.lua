@@ -1550,6 +1550,7 @@ function ns.DispelAlert(btn, unit, aura)
   if db.locked == false then return end -- test mode shows fake debuffs
   local st = dispelSeen[btn]
   if not st then st = { had = false, ids = {} } dispelSeen[btn] = st end
+  if aura and ns.DispelSure and not ns.DispelSure(aura) then aura = nil end -- not surely yours: no alert
   if not aura then st.had = false wipe(st.ids) return end
   local id = Readable(aura.auraInstanceID)
   local new
