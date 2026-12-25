@@ -1766,7 +1766,7 @@ local function SetupButton(btn)
   btn.maxHealth:SetTextColor(0.75, 0.75, 0.75)
   btn.maxHealth:SetFont(btn.maxHealth:GetFont(), ns.FS(9), "")
 
-  btn.name = ns.BumpFS(overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
+  btn.name = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- no BumpFS: a SetFont here blocks NameFont's font object (outline lost)
   btn.name:SetPoint("LEFT", btn.level, "RIGHT", 3, 0)
   btn.name:SetJustifyH("LEFT")
   btn.name:SetWordWrap(false)

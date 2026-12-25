@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 text-1"
+ns.BUILD = "2026-12-25 text-2"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -225,7 +225,7 @@ ns.defaults = {
   playerCombatIcon = true, playerCombatIconSize = 18, playerCombatIconX = 0, playerCombatIconY = 0,
   playerCombatIconPulse = true,
   playerRestIcon = true, playerRestIconSize = 20, playerRestIconPulse = true,
-  nameShadow = false, levelShadow = false, textShadowAlpha = 0.6, textShadowSpread = 1,             -- closing /lumen locks the frames
+  nameShadow = true, levelShadow = false, textShadowAlpha = 0.6, textShadowSpread = 1,             -- closing /lumen locks the frames
   innerRadius = 0,             -- rounded black background: player, target, target of target
   partyInnerRadius = 0,        -- same for party frames
   xpQuest = true,              -- XP text: XP from finished quests not handed in yet
@@ -299,7 +299,7 @@ ns.defaults = {
   targetX = false, targetY = false,
   playerPvP = true, playerPvPTimer = true, partyPvP = true, -- PvP flag icons and timer
   pvpPos = "portrait", pvpIconSize = 24, pvpTimerSize = 10, pvpX = 0, pvpY = 0,
-  nameOutline = true, nameColorLighten = 0.3,
+  nameOutline = true, nameColorLighten = 0.45,
   partyChatDefault = true,
   -- Raid and pet frames (Raid.lua)
   raidFrames = true, hideBlizzardRaid = true, raidWidth = 80, raidHeight = 40, raidPowerHeight = 3,
@@ -444,6 +444,22 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.partyHotsOnly, d.partyShowBuffs, d.partyBuffPos, d.pomPos = false, true, true, "inside", "HOTS"
       d.partyHotsV1 = true
+    end
+    if not LumenFramesDB.nameContrastV1 then -- user: class-colored names hard to read on green bars
+      local d = LumenFramesDB
+      for _, pre in ipairs({ "", "player_", "target_", "tot_", "pet_" }) do
+        d[pre .. "nameOutline"], d[pre .. "nameShadow"] = true, true
+      end
+      if (d.nameColorLighten or 0.3) < 0.45 then d.nameColorLighten = 0.45 end
+      for _, snap in pairs(d.profiles or {}) do
+        if type(snap) == "table" then
+          for _, pre in ipairs({ "", "player_", "target_", "tot_", "pet_" }) do
+            snap[pre .. "nameOutline"], snap[pre .. "nameShadow"] = true, true
+          end
+          if (snap.nameColorLighten or 0.3) < 0.45 then snap.nameColorLighten = 0.45 end
+        end
+      end
+      d.nameContrastV1 = true
     end
     if not LumenFramesDB.textBumpV1 then -- user: all text a notch bigger (+1 on saved text sizes)
       local TEXT = { avoidTextSize = 1, buffTimerSize = 1, combatTextSize = 1, debuffTimerSize = 1, flightDestSize = 1,
