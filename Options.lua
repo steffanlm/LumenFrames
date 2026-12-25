@@ -1104,7 +1104,7 @@ local SECTIONS = {
       tip = "Once per debuff. Uses the same check as the dispel border, so it only works where the game lets addons see the debuff (it may hide them in combat)." },
     { "choice", "dispelAlertSound", "Dispel alert sound", "refresh",
       enabledIf = function() return ns.db.dispelAlert ~= false end,
-      options = { { "ping", "Map ping" }, { "whisper", "Whisper ding" }, { "warning", "Raid warning" }, { "ready", "Ready check" }, { "none", "No sound" } } },
+      options = { { "chime", "Bell chime" }, { "ping", "Map ping" }, { "whisper", "Whisper ding" }, { "warning", "Raid warning" }, { "ready", "Ready check" }, { "none", "No sound" } } },
     { "check", "dispelAlertFlash", "Flash the player's frame", "refresh", enabledIf = function() return ns.db.dispelAlert ~= false end },
     { "check", "dispelAlertGroupOnly", "Only in a group", "refresh", enabledIf = function() return ns.db.dispelAlert ~= false end },
     } },

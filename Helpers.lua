@@ -1515,7 +1515,8 @@ aggroEv:SetScript("OnEvent", function() ns.SafeCall("aggro alert", CheckAggro) e
 -- debuff you can remove. Each debuff alerts once (by its aura id when the
 -- game shows it), and at most one sound every 2 seconds.
 ---------------------------------------------------------------------------
-local DISPEL_SOUNDS = { ping = 3175, warning = 8959, whisper = 3081, ready = 8960 }
+local DISPEL_SOUNDS = { ping = 3175, warning = 8959, whisper = 3081, ready = 8960,
+  chime = (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_2) or 12867 } -- chime: a bell, nothing like a ping
 local dispelSeen = setmetatable({}, { __mode = "k" }) -- btn -> { had = bool, ids = {} }
 local lastDispelSound = 0
 
@@ -1564,7 +1565,7 @@ function ns.DispelAlert(btn, unit, aura)
   if not new then return end
   if db.dispelAlertGroupOnly ~= false and not IsInGroup() then return end
   if db.dispelAlertFlash ~= false then DispelFlash(btn) end
-  local snd = DISPEL_SOUNDS[db.dispelAlertSound or "ping"]
+  local snd = DISPEL_SOUNDS[db.dispelAlertSound or "chime"]
   if snd and GetTime() - lastDispelSound > 2 then
     lastDispelSound = GetTime()
     pcall(PlaySound, snd, "Master")
