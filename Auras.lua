@@ -528,8 +528,7 @@ end
 ns.FindPom = function(unit) return FindPom(unit) end
 -- Did you (or your pet) cast this buff? Some clients ignore the PLAYER
 -- filter token and isFromPlayerOrPlayerPet can be missing, so also check
--- the caster and whether the spell is one of yours. Fully hidden: trust
--- the game's filter.
+-- the caster and whether the spell is one of yours. Fully hidden: nil.
 local function IsMine(aura)
   local from = Readable(aura.isFromPlayerOrPlayerPet)
   if from == true then return true end
@@ -537,7 +536,7 @@ local function IsMine(aura)
   if src == "player" or src == "pet" or src == "vehicle" then return true end
   if from == false or (src ~= nil and src ~= "") then return false end
   local id = Readable(aura.spellId)
-  if id == nil then return true end
+  if id == nil then return nil end -- all hidden: can't tell
   if POM_IDS[id] then return true end
   if IsPlayerSpell and IsPlayerSpell(id) then return true end
   if IsSpellKnown and IsSpellKnown(id) then return true end
@@ -769,6 +768,25 @@ function ns.UpdateAuras(btn)
   if mine and not InCombatLockdown() then
     if btn.longBuffs then wipe(btn.longBuffs) end
     if btn.tracking then wipe(btn.tracking) end
+    if btn.mineIds then wipe(btn.mineIds) end
+  end
+  -- Only yours: decide per aura; remember the answer by aura id (never
+  -- secret) for combat. An aura nobody can place (new in combat, everything
+  -- hidden): don't guess, show the HoTs tracked from your own casts instead
+  -- (Battle Shout showed on every party frame in combat, 2026-12-25).
+  local mineOf = {}
+  if mine and not all then
+    btn.mineIds = btn.mineIds or {}
+    mineOf = {}
+    local unknown = false
+    for _, a in ipairs(mine) do
+      local iid = Readable(a.auraInstanceID)
+      local m = IsMine(a)
+      if m == nil and iid then m = btn.mineIds[iid] end
+      if m == nil then unknown = true elseif iid then btn.mineIds[iid] = m end
+      mineOf[a] = m
+    end
+    if unknown and T and T.GetHoTs then mine = nil end
   end
   local party = not btn.isPlayer and not btn.kind
   local b2 = 0
@@ -789,7 +807,7 @@ function ns.UpdateAuras(btn)
     for _, aura in ipairs(mine) do
       -- Only yours unless "all": some clients ignore the PLAYER filter token
       -- (Battle Shout showed on party frames, 2026-12-25).
-      local notMine = not all and not IsMine(aura)
+      local notMine = not all and mineOf[aura] ~= true
       local long = IsLongBuff(btn, aura)
       local skip = notMine or (party and IsTracking(btn, aura)) or (hotsOnly and long)
         or (pomId and Readable(aura.auraInstanceID) == pomId) -- shown by its own marker
