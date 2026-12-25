@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 buffs-5"
+ns.BUILD = "2026-12-25 buffs-6"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)

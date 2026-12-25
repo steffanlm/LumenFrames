@@ -926,4 +926,8 @@ function ns.BuffReport()
     end
     P(("%s (%s): %s"):format(tostring(Readable(UnitName(unit))), unit, #parts > 0 and table.concat(parts, "  ") or "no buff icons"))
   end)
+  -- The first line scrolls away: the build again, plus a self-test of the
+  -- "spell you know" check (Battle Shout 6673 must say false for a priest).
+  P(("Build %s. Known-spell check: Battle Shout=%s, Renew=%s"):format(tostring(ns.BUILD),
+    tostring(ns.KnownSpell and ns.KnownSpell(6673, "Battle Shout")), tostring(ns.KnownSpell and ns.KnownSpell(139, "Renew"))))
 end
