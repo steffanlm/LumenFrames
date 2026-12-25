@@ -531,7 +531,7 @@ function ns.PreviewNameplates()
       bar.level = lv
       mock.plates[i] = bar
     end
-    local title = ns.BumpFS(mock:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local title = mock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("BOTTOM", mock, "TOP", 0, 4)
     title:SetText("|cff7fd4ffLumen|r nameplate preview")
   end

@@ -128,7 +128,7 @@ function ns.SetupFeedback(btn)
   btn.combatPool, btn.combatNext = {}, 1
   for i = 1, 4 do
     local fs = holder:CreateFontString(nil, "OVERLAY")
-    fs:SetFont(STANDARD_TEXT_FONT, ns.FS(14), "OUTLINE")
+    fs:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE")
     fs:SetAlpha(0)
     local ag = fs:CreateAnimationGroup()
     local move = ag:CreateAnimation("Translation")
@@ -148,7 +148,7 @@ function ns.SetupFeedback(btn)
   -- the damage and heal numbers.
   do
     local fs = holder:CreateFontString(nil, "OVERLAY")
-    fs:SetFont(STANDARD_TEXT_FONT, ns.FS(11), "OUTLINE")
+    fs:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     fs:SetAlpha(0)
     local ag = fs:CreateAnimationGroup()
     local move = ag:CreateAnimation("Translation")
@@ -828,7 +828,7 @@ local function LowWidgets(btn)
   tf:SetAllPoints(btn.health)
   tf:SetFrameLevel(((btn.overlay or btn):GetFrameLevel() or 1) + 4)
   w.text = tf:CreateFontString(nil, "OVERLAY")
-  w.text:SetFont(STANDARD_TEXT_FONT, ns.FS(12), "OUTLINE") -- a font before any text
+  w.text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE") -- a font before any text
   w.text:SetPoint("CENTER")
   w.text:SetText("LOW MANA")
   w.tf = tf
