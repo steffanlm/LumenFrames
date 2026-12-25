@@ -1895,10 +1895,10 @@ local function RecipeScore(name, slot, role)
   end
   return wt and wt * tier or nil
 end
-local function BestKnown(slot, role)
+local function BestKnown(slot, role, minScore)
   local mine = ns.db.knownRecipes and ns.db.knownRecipes[Me()]
   if not mine then return nil end
-  local best, bestScore = nil, 0
+  local best, bestScore = nil, minScore or 0
   for name in pairs(mine) do
     local sc = RecipeScore(name, slot, role)
     if sc and sc > bestScore then best, bestScore = name, sc end
@@ -1962,21 +1962,146 @@ local function Needs(name)
   end
 end
 
+-- Enchant id (from the item link) -> its name on Forever. From
+-- LibItemEnchant_Forever; only enchants, armor kits, arcanums and signets.
+local ENCH_NAME = {
+  [15]="Light Armor Kit",[24]="Enchant Chest - Minor Intellect",[41]="Enchant Bracer - Inferior Stamina",
+  [44]="Enchant Chest - Minor Absorption",[63]="Enchant Chest - Lesser Absorption",
+  [65]="Enchant Cloak - Minor Resistance",[66]="Enchant Bracer - Minor Stamina",
+  [241]="Enchant Weapon - Lesser Striking",[242]="Enchant Chest - Lesser Stamina",
+  [243]="Enchant Bracer - Minor Spirit",[246]="Enchant Chest - Lesser Intellect",
+  [247]="Enchant Bracer - Minor Agility",[248]="Enchant Bracer - Minor Strength",
+  [249]="Enchant Weapon - Minor Beastslayer",[250]="Enchant Weapon - Minor Striking",
+  [254]="Enchant Chest - Stamina",[255]="Enchant Shield - Lesser Spirit",
+  [256]="Enchant Cloak - Lesser Fire Resistance",[723]="Enchant 2H Weapon - Lesser Intellect",
+  [744]="Enchant Cloak - Lesser Protection",[783]="Enchant Cloak - Minor Protection",
+  [803]="Enchant Weapon - Fiery Weapon",[804]="Enchant Cloak - Lesser Shadow Resistance",
+  [805]="Enchant 2H Weapon - Minor Impact",[823]="Enchant Bracer - Lesser Strength",
+  [843]="Enchant Chest - Intellect",[844]="Enchant Gloves - Mining",[845]="Enchant Gloves - Herbalism",
+  [846]="Enchant Gloves - Fishing",[847]="Enchant Chest - Minor Stats",
+  [848]="Enchant Shield - Lesser Protection",[849]="Enchant Cloak - Lesser Agility",
+  [850]="Enchant Chest - Greater Stamina",[851]="Enchant 2H Weapon - Lesser Spirit",
+  [852]="Enchant Shield - Lesser Stamina",[853]="Enchant Weapon - Lesser Beastslayer",
+  [854]="Enchant Weapon - Lesser Elemental Slayer",[856]="Enchant Bracer - Strength",
+  [857]="Enchant Chest - Greater Intellect",[863]="Enchant Shield - Lesser Block",
+  [865]="Enchant Gloves - Skinning",[866]="Enchant Chest - Lesser Stats",
+  [884]="Enchant Cloak - Greater Defense",[903]="Enchant Cloak - Resistance",[904]="Enchant Boots - Agility",
+  [905]="Enchant Bracer - Intellect",[906]="Enchant Gloves - Advanced Mining",
+  [907]="Enchant Bracer - Greater Spirit",[908]="Enchant Chest - Superior Stamina",
+  [909]="Enchant Gloves - Advanced Herbalism",[910]="Enchant Cloak - Stealth",
+  [911]="Enchant Boots - Minor Speed",[912]="Enchant Weapon - Demonslaying",
+  [913]="Enchant Chest - Superior Intellect",[923]="Enchant Bracer - Deflection",
+  [924]="Enchant Bracer - Minor Deflect",[925]="Enchant Bracer - Lesser Deflection",
+  [926]="Enchant Shield - Frost Resistance",[927]="Enchant Gloves - Strength",[928]="Enchant Chest - Stats",
+  [929]="Enchant Shield - Stamina",[930]="Enchant Gloves - Riding Skill",[931]="Enchant Gloves - Minor Haste",
+  [943]="Enchant Weapon - Striking",[963]="Enchant 2H Weapon - Greater Impact",
+  [1483]="Lesser Arcanum of Rumination",[1503]="Lesser Arcanum of Constitution",
+  [1504]="Lesser Arcanum of Tenacity",[1505]="Lesser Arcanum of Resilience",[1506]="Lesser Arcanum of Voracity",
+  [1507]="Lesser Arcanum of Voracity",[1508]="Lesser Arcanum of Voracity",[1509]="Lesser Arcanum of Voracity",
+  [1510]="Lesser Arcanum of Voracity",[1883]="Enchant Bracer - Greater Intellect",
+  [1884]="Enchant Bracer - Superior Spirit",[1885]="Enchant Bracer - Superior Strength",
+  [1886]="Enchant Bracer - Superior Stamina",[1887]="Enchant Gloves - Agility",
+  [1888]="Enchant Cloak - Greater Resistance",[1889]="Enchant Cloak - Superior Defense",
+  [1890]="Enchant Shield - Superior Spirit",[1891]="Enchant Chest - Greater Stats",
+  [1892]="Enchant Chest - Major Stamina",[1893]="Enchant Chest - Major Intellect",
+  [1894]="Enchant Weapon - Icy Chill",[1896]="Enchant 2H Weapon - Superior Impact",
+  [1897]="Enchant 2H Weapon - Lesser Impact",[1898]="Enchant Weapon - Lifestealing",
+  [1899]="Enchant Weapon - Unholy Weapon",[1900]="Enchant Weapon - Crusader",
+  [1901]="Enchant Bracer - Superior Intellect",[1903]="Enchant 2H Weapon - Major Spirit",
+  [1904]="Enchant 2H Weapon - Major Intellect",[2443]="Enchant Weapon - Winter's Might",
+  [2463]="Enchant Cloak - Fire Resistance",[2503]="Core Armor Kit",[2504]="Enchant Weapon - Spell Power",
+  [2505]="Enchant Weapon - Healing Power",[2543]="Arcanum of Rapidity",[2544]="Arcanum of Focus",
+  [2545]="Arcanum of Protection",[2563]="Enchant Weapon - Strength",[2564]="Enchant Weapon - Agility",
+  [2565]="Enchant Bracer - Mana Regeneration",[2566]="Enchant Bracer - Healing Power",
+  [2567]="Enchant Weapon - Mighty Spirit",[2568]="Enchant Weapon - Mighty Intellect",[2583]="Presence of Might",
+  [2584]="Syncretist's Sigil",[2585]="Death's Embrace",[2586]="Falcon's Call",
+  [2587]="Vodouisant's Vigilant Embrace",[2588]="Presence of Sight",[2589]="Hoodoo Hex",[2590]="Prophetic Aura",
+  [2591]="Animist's Caress",[2604]="Zandalar Signet of Serenity",[2605]="Zandalar Signet of Mojo",
+  [2606]="Zandalar Signet of Might",[2613]="Enchant Gloves - Threat",[2614]="Enchant Gloves - Shadow Power",
+  [2615]="Enchant Gloves - Frost Power",[2616]="Enchant Gloves - Fire Power",
+  [2617]="Enchant Gloves - Healing Power",[2618]="Enchant 2H Weapon - Lesser Agility",
+  [2619]="Enchant Cloak - Greater Fire Resistance",[2620]="Enchant Cloak - Greater Nature Resistance",
+  [2621]="Enchant Cloak - Subtlety",[2622]="Enchant Cloak - Dodge",[2646]="Enchant 2H Weapon - Agility",
+  [7210]="Enchant Weapon - Dismantle",[7223]="Enchant Chest - Retricutioner",
+  [7603]="Enchant Shield - Law of Nature",[7613]="Animist's Caress",[7617]="Falcon's Call",
+  [7619]="Syncretist's Sigil",[7622]="Prophetic Aura",[7624]="Death's Embrace",[7630]="Hoodoo Hex",
+  [7632]="Presence of Might",[7634]="Presence of Sight",[7645]="Enchant Chest - Living Stats",
+  [7646]="Enchant Gloves - Holy Power",[7647]="Enchant Gloves - Arcane Power",
+  [7655]="Enchant Bracer - Spell Power",[7656]="Enchant Bracer - Agility",
+  [7659]="Enchant Off-Hand - Superior Intellect",[7660]="Enchant Off-Hand - Excellent Spirit",
+  [7661]="Enchant Off-Hand - Wisdom",[7662]="Enchant 2H Weapon - Spellblasting",
+  [7663]="Enchant Shield - Excellent Stamina",[7664]="Enchant Shield - Critical Strike",
+  [7665]="Enchant Bracer - Greater Spellpower",[7667]="Enchant Cloak - Agility",
+  [7940]="Enchant Weapon - Grand Crusader",[7941]="Enchant 2H Weapon - Grand Arcanist",
+  [7942]="Enchant Weapon - Grand Sorcerer",[7943]="Enchant 2H Weapon - Grand Inquisitor",
+  [8203]="Enchant Bracer - Lesser Spirit",[8204]="Enchant Boots - Lesser Agility",
+  [8205]="Enchant 2H Weapon - Impact",[8206]="Enchant Gloves - Greater Agility",
+  [8207]="Enchant Gloves - Greater Strength",[8208]="Enchant Bracer - Minor Healing Power",
+  [8209]="Enchant Bracer - Lesser Healing Power",[8210]="Enchant Gloves - Advanced Skinning",
+  [8211]="Enchant 2H Weapon - Mighty Spell Power",[8212]="Enchant 2H Weapon - Mighty Healing Power",
+  [8213]="Enchant Gloves - Natural Power",[8214]="Enchant Bracer - Superior Deflection",
+  [8215]="Enchant 2H Weapon - Strength",[8216]="Enchant Weapon - Insight",[8217]="Enchant Weapon - Revelation",
+  [8218]="Enchant Necklace - Spell Power",[8219]="Enchant Necklace - Healing Power",
+  [8220]="Enchant Chest - Absorption",[8481]="Medium Armor Kit",[8482]="Mystic Medium Armor Kit",
+  [8483]="Forceful Medium Armor Kit",[8484]="Heavy Armor Kit",[8485]="Mystic Heavy Armor Kit",
+  [8486]="Forceful Heavy Armor Kit",[8487]="Thick Armor Kit",[8488]="Forceful Thick Armor Kit",
+  [8489]="Mystic Thick Armor Kit",[8490]="Rugged Armor Kit",[8491]="Forceful Rugged Armor Kit",
+  [8492]="Mystic Rugged Armor Kit",[8695]="Enchant Gloves - Lotus Claw",[8719]="Wild Leather Armor Kit",
+  [8721]="Enchant Weapon - Recovery",[8726]="Arcanum of Binding",[8734]="Enchant Bracer - Lesser Intellect",
+  [8737]="Enchant Boots - Speed",
+}
+
+-- How good an enchant is for this slot and role. Arcanums, ZG enchants and
+-- signets beat any plain enchant; nil = can't tell (then suggest nothing).
+local function Worth(name, slot, role)
+  if name:find("Lesser Arcanum", 1, true) then return 500 end
+  if name:find("Arcanum", 1, true) or name:find("Zandalar Signet", 1, true) or name:find("(Zul'Gurub)", 1, true) then return 1000 end
+  for _, n in pairs(ZG_HEAL) do if name == n then return 1000 end end
+  local base = name:gsub(" %(.-%)$", "")
+  return RecipeScore(base, slot, role)
+end
+
 local function AddHints(tt)
   local db = ns.db
   if not db or db.enchantHints == false or tt.lumenEnchantDone then return end
   if not tt.GetItem then return end
   local ok, _, link = pcall(tt.GetItem, tt)
-  if not ok or type(link) ~= "string" or not Unenchanted(link) then return end
+  if not ok or type(link) ~= "string" then return end
+  local bare = Unenchanted(link)
+  local cur, curScore
+  if not bare then
+    if db.enchantBetter == false then return end
+    local id = tonumber(link:match("item:%-?%d+:(%d+)") or "")
+    cur = id and ENCH_NAME[id]
+    if not cur then return end -- unknown enchant: can't compare
+  end
   local equipLoc = C_Item and C_Item.GetItemInfoInstant and select(4, C_Item.GetItemInfoInstant(link))
   local slot = SLOT_OF[equipLoc or ""]
   if not slot then return end
   local list, role = Suggestions(slot)
   if not list or #list == 0 then return end
+  if cur then
+    curScore = Worth(cur, slot, role)
+    if not curScore then return end
+    local better = {}
+    for _, name in ipairs(list) do
+      local w = Worth(name, slot, role)
+      if w and w > curScore then better[#better + 1] = name end
+    end
+    list = better
+  end
+  local own, learned
+  if db.enchantOwn ~= false then own, learned = BestKnown(slot, role, curScore) end
+  if cur and #list == 0 and not own then return end -- already the best we know of
   tt.lumenEnchantDone = true
   tt:AddLine(" ")
-  tt:AddLine("|cff7fd4ffLumen:|r not enchanted. Good for a " .. (ROLE_NAME[role] or role) .. ":", 0.85, 0.85, 0.85)
-  -- What you can get now first; better ones that need more rep after.
+  if cur then
+    tt:AddLine("|cff7fd4ffLumen:|r " .. cur:gsub("^Enchant [^-]+ %- ", "") .. " on it. Better for a "
+      .. (ROLE_NAME[role] or role) .. ":", 0.85, 0.85, 0.85)
+  else
+    tt:AddLine("|cff7fd4ffLumen:|r not enchanted. Good for a " .. (ROLE_NAME[role] or role) .. ":", 0.85, 0.85, 0.85)
+  end
+  -- What you can get now first; better ones that need more rep or level after.
   local shown, later = 0, {}
   for _, name in ipairs(list) do
     local need = Needs(name)
@@ -1987,18 +2112,15 @@ local function AddHints(tt)
       tt:AddLine("  " .. name, 0.6, 1, 0.6)
     end
   end
-  if shown == 0 then tt:AddLine("  (nothing you can get right now)", 0.6, 0.6, 0.6) end
+  if shown == 0 and #list > 0 then tt:AddLine("  (nothing you can get right now)", 0.6, 0.6, 0.6) end
   for i, e in ipairs(later) do
     if i > 2 then break end
     tt:AddLine("  " .. e[1] .. " - |cffff8040" .. e[2] .. "|r", 0.6, 0.6, 0.6)
   end
-  if db.enchantOwn ~= false then
-    local own, learned = BestKnown(slot, role)
-    if own then
-      tt:AddLine("|cff7fd4ffYou can make:|r " .. own, 1, 0.82, 0)
-    elseif not learned and HasCraft() then
-      tt:AddLine("  Open your " .. HasCraft() .. " window once so Lumen learns your recipes.", 0.6, 0.6, 0.6)
-    end
+  if own then
+    tt:AddLine("|cff7fd4ffYou can make:|r " .. own, 1, 0.82, 0)
+  elseif db.enchantOwn ~= false and not learned and not cur and HasCraft() then
+    tt:AddLine("  Open your " .. HasCraft() .. " window once so Lumen learns your recipes.", 0.6, 0.6, 0.6)
   end
   tt:Show()
 end
