@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 buffs-6"
+ns.BUILD = "2026-12-25 text-1"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -27,6 +27,17 @@ function ns.KnownSpell(id, name)
     if type(sid) == "number" and IsPlayerSpell and IsPlayerSpell(sid) then return true end
   end
   return false
+end
+
+-- Text a notch bigger everywhere (user ask 2026-12-25): fixed sizes in
+-- code go through ns.FS, template fonts through ns.BumpFS. Saved sizes
+-- were raised once by the textBumpV1 migration.
+function ns.TextBump() return (ns.db and ns.db.textBump) or 1 end
+function ns.FS(n) return n + ns.TextBump() end
+function ns.BumpFS(fs)
+  local f, size, flags = fs:GetFont()
+  if f and size then pcall(fs.SetFont, fs, f, size + ns.TextBump(), flags or "") end
+  return fs
 end
 
 function ns.IsSecret(v)
@@ -433,6 +444,23 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.partyHotsOnly, d.partyShowBuffs, d.partyBuffPos, d.pomPos = false, true, true, "inside", "HOTS"
       d.partyHotsV1 = true
+    end
+    if not LumenFramesDB.textBumpV1 then -- user: all text a notch bigger (+1 on saved text sizes)
+      local TEXT = { avoidTextSize = 1, buffTimerSize = 1, combatTextSize = 1, debuffTimerSize = 1, flightDestSize = 1,
+        flightTimerSize = 1, healthTextSize = 1, levelSize = 1, lowManaTextSize = 1, manaBreakSize = 1, manaTimerSize = 1,
+        maxHealthSize = 1, nameSize = 1, playTimeSize = 1, playerLevelSize = 1, playerMaxManaSize = 1, playerNameSize = 1,
+        powerTextSize = 1, pvpTimerSize = 1, resTextSize = 1, totTextSize = 1, xpTextSize = 1, boatSize = 1,
+        dodgeTextSize = 1, healTextSize = 1, damageTextSize = 1 }
+      local function Bump(t)
+        for k, v in pairs(t) do
+          local base = type(k) == "string" and (k:gsub("^player_", ""):gsub("^target_", ""):gsub("^tot_", ""):gsub("^pet_", ""))
+          if base and TEXT[base] and type(v) == "number" then t[k] = v + 1 end
+        end
+      end
+      local d = LumenFramesDB
+      Bump(d)
+      for _, snap in pairs(d.profiles or {}) do if type(snap) == "table" then Bump(snap) end end
+      d.textBumpV1 = true
     end
     if not LumenFramesDB.dispelSoftV1 then -- user: the chime was annoying too; a soft click
       if LumenFramesDB.dispelAlertSound == nil or LumenFramesDB.dispelAlertSound == "chime" or LumenFramesDB.dispelAlertSound == "ping" then

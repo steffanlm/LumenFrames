@@ -67,7 +67,7 @@ local function BagBonusAura()
   end
 end
 for _, fs in ipairs(LINES) do
-  fs:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+  fs:SetFont(STANDARD_TEXT_FONT, ns.FS(13), "OUTLINE")
   fs:SetShadowOffset(1, -1)
   fs:SetShadowColor(0, 0, 0, 1)
 end
@@ -241,7 +241,7 @@ xp:SetFrameLevel(500)
 xp:SetSize(400, 20)
 xp:Hide()
 local xpText = xp:CreateFontString(nil, "OVERLAY")
-xpText:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+xpText:SetFont(STANDARD_TEXT_FONT, ns.FS(11), "OUTLINE")
 xpText:SetPoint("CENTER")
 xpText:SetShadowOffset(1, -1)
 xpText:SetShadowColor(0, 0, 0, 1)
@@ -491,7 +491,7 @@ rem:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface
 rem:SetBackdropColor(0.05, 0.1, 0.2, 0.85)
 rem:SetBackdropBorderColor(0.5, 0.83, 1, 0.9)
 rem:RegisterForClicks("AnyUp", "AnyDown")
-rem.text = rem:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+rem.text = ns.BumpFS(rem:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
 rem.text:SetPoint("CENTER")
 rem:Hide()
 rem:SetScript("PostClick", function(self, button)

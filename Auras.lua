@@ -318,7 +318,7 @@ function ns.CreateAuraIcon(parent, size)
   icon.cd:SetDrawEdge(false)
   icon.cd:SetHideCountdownNumbers(size < 18)
 
-  icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+  icon.count = ns.BumpFS(icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"))
   icon.count:SetPoint("BOTTOMRIGHT", 2, -1)
 
   -- Hover: the game's own aura tooltip (rank, time left, who cast it).

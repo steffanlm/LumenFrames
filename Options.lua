@@ -2197,6 +2197,7 @@ local window
 
 local function BuildWindow()
   local f = CreateFrame("Frame", "LumenFramesConfig", UIParent, "BackdropTemplate")
+  f:SetScale(1.08) -- a notch bigger text (user ask 2026-12-25)
   f:SetSize(680, 600)
   f:SetPoint("CENTER")
   f:SetFrameStrata("DIALOG")
