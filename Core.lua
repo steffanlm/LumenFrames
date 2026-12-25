@@ -93,10 +93,10 @@ ns.defaults = {
   boatRange = 100, boatSize = 14,
   boatChat = true,             -- say in chat when a boat departure / arrival is noted
   pomIndicator = true,         -- Prayer of Mending marker with jumps left
-  npPom = true, npPomSize = 18, pomOnlyMine = false, pomPos = "HOTS", pomSize = 16, pomX = 0, pomY = 0,
+  npPom = true, npPomSize = 18, pomOnlyMine = true, pomPos = "HOTS", pomSize = 16, pomX = 0, pomY = 0,
 
   buffSize = 14, maxBuffs = 5, -- your own buffs / HoTs on the unit
-  partyBuffPos = "inside",     -- "inside", "below" or "above"
+  partyBuffPos = "right",      -- "inside", "below" or "above"
   playerBuffPos = "inside",     -- also "left", "right" or "free" (drag anywhere)
   playerBuffX = 0, playerBuffY = 0,
   buffAnchorX = false, buffAnchorY = false,
@@ -414,6 +414,11 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.partyHotsOnly, d.partyShowBuffs, d.partyBuffPos, d.pomPos = false, true, true, "inside", "HOTS"
       d.partyHotsV1 = true
+    end
+    if not LumenFramesDB.partyHotsV2 then -- user asked: only what I cast, outside the frame
+      local d = LumenFramesDB
+      d.partyAllBuffs, d.pomOnlyMine, d.partyBuffPos = false, true, "right"
+      d.partyHotsV2 = true
     end
     if not LumenFramesDB.petTextV1 then -- pet frames are short: name and health on one line
       local d = LumenFramesDB
