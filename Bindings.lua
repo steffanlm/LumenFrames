@@ -101,12 +101,33 @@ local function WorldPos(unit)
   if not (cont and x and y) or (x == 0 and y == 0) then return end
   return cont, x, y
 end
+-- The continent a unit is on (Kalimdor, Eastern Kingdoms, ...), from the
+-- map's parents. nil when the game gives no map (some instances).
+local function ContinentName(unit)
+  local R = ns.Readable
+  if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo) then return end
+  local ok, id = pcall(C_Map.GetBestMapForUnit, unit)
+  id = ok and R(id)
+  local CONT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+  for _ = 1, 10 do
+    if not id or id == 0 then return end
+    local info = C_Map.GetMapInfo(id)
+    if not info then return end
+    if R(info.mapType) == CONT then return R(info.name) end
+    id = R(info.parentMapID)
+  end
+end
+
 function ns.UnitDistance(unit)
   local R = ns.Readable
   if not unit or R(UnitIsUnit(unit, "player")) then return nil end
   if not (R(UnitInParty(unit)) or R(UnitInRaid(unit))) then return nil end
+  -- Other continent: say which one instead of a distance.
+  local k1, k2 = ContinentName("player"), ContinentName(unit)
+  if k1 and k2 and k1 ~= k2 then return "on " .. k2 end
   local c1, x1, y1 = WorldPos("player")
   local c2, x2, y2 = WorldPos(unit)
+  if c1 and c2 and c1 ~= c2 and k2 then return "on " .. k2 end
   if c1 and c2 and c1 == c2 then
     local d = math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
     if d < 1000 then return ("%d yd"):format(math.floor(d + 0.5)) end
