@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 buffs-3"
+ns.BUILD = "2026-12-25 buffs-4"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -424,6 +424,17 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local d = LumenFramesDB
       d.partyAllBuffs, d.pomOnlyMine, d.partyBuffPos = false, true, "right"
       d.partyHotsV2 = true
+    end
+    if not LumenFramesDB.profilesOnlyMineV1 then
+      -- Saved profiles hold every setting; loading one (e.g. the group
+      -- profile) brought back "show everyone's buffs". Patch them too.
+      local fix = { partyAllBuffs = false, targetAllBuffs = false, playerAllBuffs = false, partyHotsOnly = true,
+        partyBuffPos = "right", pomOnlyMine = true, pomPos = "HOTS" }
+      for _, snap in pairs(LumenFramesDB.profiles or {}) do
+        if type(snap) == "table" then for k, v in pairs(fix) do snap[k] = v end end
+      end
+      for k, v in pairs(fix) do LumenFramesDB[k] = v end
+      LumenFramesDB.profilesOnlyMineV1 = true
     end
     if not LumenFramesDB.onlyMineV1 then -- user: "only things I cast must be shown" (target frame too)
       LumenFramesDB.targetAllBuffs, LumenFramesDB.playerAllBuffs, LumenFramesDB.partyAllBuffs = false, false, false
