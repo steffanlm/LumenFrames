@@ -84,10 +84,48 @@ function ns.UnitLocation(unit)
   return zone
 end
 
+-- Distance to a group member: yards from map positions when the game gives
+-- them (not inside dungeons), else the 40-yard range check, else nil.
+local function WorldPos(unit)
+  local R = ns.Readable
+  if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.GetWorldPosFromMapPos) then return end
+  local ok, map = pcall(C_Map.GetBestMapForUnit, unit)
+  map = ok and R(map)
+  if not map then return end
+  local ok2, pos = pcall(C_Map.GetPlayerMapPosition, map, unit)
+  if not ok2 or not pos then return end
+  local ok3, cont, wp = pcall(C_Map.GetWorldPosFromMapPos, map, pos)
+  if not ok3 or not cont or not wp then return end
+  local x, y = R(wp.x), R(wp.y)
+  cont = R(cont)
+  if not (cont and x and y) or (x == 0 and y == 0) then return end
+  return cont, x, y
+end
+function ns.UnitDistance(unit)
+  local R = ns.Readable
+  if not unit or R(UnitIsUnit(unit, "player")) then return nil end
+  if not (R(UnitInParty(unit)) or R(UnitInRaid(unit))) then return nil end
+  local c1, x1, y1 = WorldPos("player")
+  local c2, x2, y2 = WorldPos(unit)
+  if c1 and c2 and c1 == c2 then
+    local d = math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
+    if d < 1000 then return ("%d yd"):format(math.floor(d + 0.5)) end
+    return ("%.1f km"):format(d * 0.9144 / 1000)
+  end
+  if UnitInRange then
+    local ok, inRange, checked = pcall(UnitInRange, unit)
+    inRange, checked = ok and R(inRange), ok and R(checked)
+    if checked then return inRange and "within 40 yd" or "over 40 yd" end
+  end
+  return nil
+end
+
 local function ShowBindingTooltip(btn)
   local db = ns.db
   local unit = btn.unit or btn:GetAttribute("unit")
   local where = db.hoverLocation ~= false and ns.UnitLocation(unit) or nil
+  local dist = db.hoverDistance ~= false and ns.UnitDistance(unit) or nil
+  if dist then where = where and (where .. "  |cffffffff(" .. dist .. ")|r") or dist end
   local bindingsOn = db.bindingTooltip and not (db.bindingTooltipCombat == false and InCombatLockdown())
   local list = {}
   for _, b in ipairs(db.bindings or {}) do
