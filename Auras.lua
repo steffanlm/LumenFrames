@@ -454,13 +454,27 @@ end
 ---------------------------------------------------------------------------
 -- Prayer of Mending: its own marker on the frame, with the jumps left.
 ---------------------------------------------------------------------------
-local POM_IDS = { [41635] = true, [33076] = true, [225275] = true }
+-- Buff + cast ids of every rank (41635/48110/48111 buffs, 33076/48112/48113 casts).
+local POM_IDS = { [41635] = true, [33076] = true, [225275] = true, [48110] = true, [48111] = true,
+  [48112] = true, [48113] = true }
+local pomNameOf = {}
+-- Any PoM id, also ranks this list lacks: checked by the spell's name.
+local function IsPomId(id)
+  id = Readable(id)
+  if not id then return false end
+  if POM_IDS[id] then return true end
+  if pomNameOf[id] == nil then
+    local ok, n = pcall(C_Spell.GetSpellName, id)
+    pomNameOf[id] = (ok and Readable(n) == "Prayer of Mending") or false
+  end
+  return pomNameOf[id]
+end
 local POM_ICON = 135944
 -- Is this aura Prayer of Mending? By id or name; nil when both are hidden.
 local function IsPomAura(a)
   local id, name = Readable(a.spellId), Readable(a.name)
   if id == nil and name == nil then return nil end
-  return (id and POM_IDS[id]) or name == "Prayer of Mending" or false
+  return (id and IsPomId(id)) or name == "Prayer of Mending" or false
 end
 -- HoTs from any healer, shown on tanks (user ask 2026-12-26). By name, so
 -- every rank matches.
@@ -505,7 +519,7 @@ local function FindPom(unit)
   for _, a in ipairs(list) do
     local id = Readable(a.spellId)
     if id == nil then secret = true end
-    if id and POM_IDS[id] then return a end
+    if id and IsPomId(id) then return a end
     local name = Readable(a.name)
     if name == "Prayer of Mending" then return a end
   end
@@ -856,7 +870,7 @@ function ns.UpdateAuras(btn)
     for _, e in ipairs(T.GetHoTs(unit, all) or {}) do
       local long = e.dur == 0 or e.dur >= LONG_BUFF
       local skip = (party and TRACKING[e.id]) or (party and db.partyHotsOnly ~= false and long)
-        or (POM_IDS[e.id] and db.pomIndicator ~= false and btn.pom and btn.pom:IsShown()) -- has its own icon
+        or (IsPomId(e.id) and db.pomIndicator ~= false and btn.pom and btn.pom:IsShown()) -- has its own icon (any rank)
       local icon = not skip and Slot(long)
       if icon then
         icon.auraUnit, icon.auraInstance, icon.auraSpell, icon.lumenUnit = nil, nil, e.id, unit
