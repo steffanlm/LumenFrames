@@ -449,6 +449,9 @@ function ns.UpdatePrediction(btn)
         ca = { r = r, g = g, b = bl }
       end
     end
+    -- ...to the red of the missing-health area behind the bar (user
+    -- 2026-12-26), so the fade runs from the bar into its background.
+    if db.missingArea and db.colorMissing then cb = db.colorMissing end
     mode = "gradient"
   end
   -- Where the segments go. After the health they fall off the end of the bar
