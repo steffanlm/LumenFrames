@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-26 hotfade-3"
+ns.BUILD = "2026-12-26 innervate-1"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -305,6 +305,7 @@ ns.defaults = {
   missingShadowProtOnShadow = true, missingShadowProtWindow = 5, -- minutes
   raidMissingPos = "BOTTOMLEFT", raidMissingX = 2, raidMissingY = 2, raidMissingSize = 12,
   missingClickCast = true, debuffClickDispel = true, missingConsumables = true, consumeRemindMins = 10, targetMarkerMenu = true, xpTextHover = "mine", dispelAlert = true, dispelAlertSound = "click", dispelAlertFlash = true, dispelAlertGroupOnly = true,
+  innervateNote = true,        -- chat line when a party druid casts Innervate / it is ready
   cdBar = true, cdBarGroup = true, cdBarGroupOnly = false, cdBarSize = 30, aggroAlert = true, aggroAlertSound = true, aggroAlertText = true, aggroAlertGlow = true, ghostMarker = true, autoRank = true, rankTooltip = true,
   resTracker = true, resTextSize = 11, resDoubleWarn = true, resDoubleSound = true,
   announceOOM = true, announceCC = true, announceCCStun = true, showName = true, sleepRemind = true, hoverLocation = true, hoverDistance = true, hoverTravel = true, enchantHints = true, enchantOwn = true, enchantBetter = true, enchantRole = "auto", enchantHintCount = 3, sleepWarn = true, sleepWarnMins = 10, minimapButton = true, minimapAngle = 210, showTankIcon = true, showHealerIcon = true, roleIconFree = false, roleIconPos = "TOPLEFT", roleIconX = 0, roleIconY = 0, missingExpiring = true, missingExpireSecs = 30,

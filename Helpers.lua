@@ -1248,6 +1248,7 @@ end)
 local ownIcons, grpIcons = {}, {}
 local ownList = {}   -- { name, id }
 local grpUsed = {}   -- key -> { name, who, start, dur, icon }
+local innervateSeen   -- aura instance of the Innervate on you already noted
 
 local function MakeIcon(list, i)
   if list[i] then return list[i] end
@@ -1270,6 +1271,11 @@ local function MakeIcon(list, i)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText(self.spell, 1, 0.82, 0)
     if self.whoName then GameTooltip:AddLine("Used by " .. self.whoName, 1, 1, 1) end
+    if self.onName then GameTooltip:AddLine("On " .. self.onName, 1, 1, 1) end
+    if self.readyAt then
+      local left = self.readyAt - GetTime()
+      if left > 0 then GameTooltip:AddLine(("Ready again in %d:%02d"):format(left / 60, left % 60), 0.6, 1, 0.6) end
+    end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1348,7 +1354,7 @@ local function UpdateCD()
     b:ClearAllPoints()
     b:SetPoint("TOPLEFT", cdBar, "TOPLEFT", (n - 1) * (size + gap), 0)
     b.tex:SetTexture(SpellIcon(sp.id))
-    b.spell, b.whoName = sp.name, nil
+    b.spell, b.whoName, b.onName, b.readyAt = sp.name, nil, nil, nil
     b.who:SetText("")
     b.timer:SetText("")
     local s, d, onGCD = OwnCooldown(sp.id)
@@ -1373,7 +1379,12 @@ local function UpdateCD()
   if db.cdBarGroup ~= false then
     local list = {}
     for k, e in pairs(grpUsed) do
-      if now >= e.start + e.dur then grpUsed[k] = nil else list[#list + 1] = e end
+      if now >= e.start + e.dur then
+        grpUsed[k] = nil
+        if e.name == "Innervate" and db.innervateNote ~= false then
+          print(("|cff66ccffLumen|r %s's Innervate is ready again."):format(e.who or "?"))
+        end
+      else list[#list + 1] = e end
     end
     table.sort(list, function(a, b) return a.start + a.dur < b.start + b.dur end)
     local gs = math.floor(size * 0.8)
@@ -1386,7 +1397,7 @@ local function UpdateCD()
       b.tex:SetTexture(e.icon or SpellIcon(e.name))
       b.tex:SetDesaturated(false)
       b.cd:SetCooldown(e.start, e.dur)
-      b.spell, b.whoName = e.name, e.who
+      b.spell, b.whoName, b.onName, b.readyAt = e.name, e.who, e.target, e.start + e.dur
       b.who:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
       b.who:SetText((e.who or ""):sub(1, 6))
       b:EnableMouse(db.locked and true or false)
@@ -1404,6 +1415,7 @@ ns.UpdateCooldownBar = UpdateCD
 local cdEv = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "SPELLS_CHANGED", "SPELL_UPDATE_COOLDOWN", "UNIT_SPELLCAST_SUCCEEDED",
   "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do pcall(cdEv.RegisterEvent, cdEv, e) end
+pcall(cdEv.RegisterUnitEvent, cdEv, "UNIT_AURA", "player")
 cdEv:SetScript("OnEvent", function(_, event, unit, _, spellID)
   if not ns.db then return end
   if event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -1417,7 +1429,51 @@ cdEv:SetScript("OnEvent", function(_, event, unit, _, spellID)
     local dur = name and CD_GROUP[name]
     if not dur then return end
     local who = Readable(UnitName(unit)) or "?"
-    grpUsed[who .. ":" .. name] = { name = name, who = who, start = GetTime(), dur = dur, icon = SpellIcon(id) }
+    local target
+    if name == "Innervate" then
+      -- The cast event has no target: the druid's own target if it's a
+      -- friend, else the druid themself (Innervate on nobody = self).
+      local tu = unit .. "target"
+      if Readable(UnitExists(tu)) and Readable(UnitIsFriend(unit, tu)) then target = Readable(UnitName(tu)) end
+      target = target or who
+    end
+    grpUsed[who .. ":" .. name] = { name = name, who = who, target = target, start = GetTime(), dur = dur, icon = SpellIcon(id) }
+    if name == "Innervate" and ns.db.innervateNote ~= false then
+      print(("|cff66ccffLumen|r %s cast Innervate on %s. Ready again in %d min."):format(who, target or "?", dur / 60))
+    end
+    ns.SafeCall("cooldowns", UpdateCD)
+    return
+  end
+  if event == "UNIT_AURA" then
+    -- Innervate on YOU when the cast itself was hidden (spell id secret in
+    -- combat): your own buffs stay readable more often than others' casts.
+    if unit ~= "player" or ns.db.cdBarGroup == false then return end
+    local ok, a = false, nil
+    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, 29166) end
+    if not (ok and a) then innervateSeen = nil return end
+    local iid = Readable(a.auraInstanceID) or true
+    if innervateSeen == iid then return end
+    innervateSeen = iid
+    for _, e in pairs(grpUsed) do
+      if e.name == "Innervate" and GetTime() - e.start < 5 then return end -- the cast was seen
+    end
+    local who
+    local src = Readable(a.sourceUnit)
+    if src and src ~= "player" then who = Readable(UnitName(src)) end
+    if not who then -- one druid in the group: it was them
+      local found = 0
+      for i = 1, 4 do
+        local u = "party" .. i
+        if UnitExists(u) and Readable(select(2, UnitClass(u))) == "DRUID" then found = found + 1 who = Readable(UnitName(u)) end
+      end
+      if found ~= 1 then who = nil end
+    end
+    if not who then return end
+    local me = Readable(UnitName("player")) or "you"
+    grpUsed[who .. ":Innervate"] = { name = "Innervate", who = who, target = me, start = GetTime(), dur = CD_GROUP["Innervate"], icon = SpellIcon(29166) }
+    if ns.db.innervateNote ~= false then
+      print(("|cff66ccffLumen|r %s cast Innervate on you. Ready again in %d min."):format(who, CD_GROUP["Innervate"] / 60))
+    end
     ns.SafeCall("cooldowns", UpdateCD)
     return
   end

@@ -1028,6 +1028,8 @@ local SECTIONS = {
     H("Cooldowns"),
     { "check", "cdBar", "Show a row with your big heals and cooldowns", "refresh",
       tip = "The game draws the countdown, so it keeps running in combat. Unlock frames to drag the row." },
+    { "check", "innervateNote", "Note in chat when a party druid casts Innervate, and when it's ready again", "refresh",
+      tip = "Only you see it. Says who got it (the druid's target, else the druid). Needs the group cooldowns option below on." },
     { "check", "cdBarGroup", "Also show group cooldowns others used (Innervate, Power Infusion, Mana Tide...)", "refresh",
       tip = "A second row while they're on cooldown, with who used it. Only casts the game shows to addons count, so some can be missed in combat. Cooldown lengths are the classic ones." },
     { "check", "cdBarGroupOnly", "Only in a group", "refresh" },
