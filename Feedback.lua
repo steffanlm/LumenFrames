@@ -305,19 +305,26 @@ local function HotsRemaining(unit)
   local segs = {}
   for _, e in ipairs(out) do
     local iv = (T.TickFor and T.TickFor(e.id)) or 3
-    local n = 1
+    local n, ends = 1, now + iv
     for _, src in ipairs(list) do
       if src.id == e.id and src.start == e.start then
-        n = math.ceil((src.start + src.dur - now) / iv - 0.01)
+        ends = src.start + src.dur
+        n = math.ceil((ends - now) / iv - 0.01)
         break
       end
     end
     n = math.max(1, math.min(n, 5))
     for k = 1, n do
-      if #segs >= 12 then break end
-      segs[#segs + 1] = { v = e.v / n, color = e.color, tick = k }
+      -- When this tick lands: the last one at the HoT's end, earlier ones iv apart.
+      segs[#segs + 1] = { v = e.v / n, color = e.color, tick = k, at = ends - (n - k) * iv }
     end
   end
+  -- In time order (2026-12-26): the soonest tick next to the health, the
+  -- last tick of all furthest out, so the fade follows time across HoTs.
+  -- Before, the ticks were grouped per HoT, so with two HoTs the colors
+  -- jumped back and looked like they ran the wrong way.
+  table.sort(segs, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.color < b.color end)
+  for i = #segs, 13, -1 do segs[i] = nil end
   return segs
 end
 
