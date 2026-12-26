@@ -460,7 +460,16 @@ function ns.UpdatePrediction(btn)
     end
   end
   local endEdge = nil -- inward chain: previous segment's texture
-  for i, b in ipairs(btn.hotPred or {}) do
+  -- Inwards from the bar end the chain starts at the far end, so walk the
+  -- segments backwards: the next tick then still sits by the health and the
+  -- fade still runs start color (by the health) -> end color (far end).
+  -- Walking forwards put the start color at the far end (user saw the fade
+  -- "turning the wrong way", 2026-12-26).
+  local bars = btn.hotPred or {}
+  local order = {}
+  for i = 1, #bars do order[i] = atEnd and (#bars - i + 1) or i end
+  for _, i in ipairs(order) do
+    local b = bars[i]
     local e = hots and hots[i]
     local v = e and e.v
     if e and mode == "gradient" then
