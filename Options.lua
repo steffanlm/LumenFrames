@@ -464,7 +464,7 @@ local SECTIONS = {
     { "Boats", {
       { "check", "boatTimer", "Boat and zeppelin times at the dock", "boattimer",
         tip = "The game has no timetable, so Lumen learns it: ride a boat from a dock twice (or stay aboard for a round trip) and from then on it shows when the next one arrives and leaves. A server restart shifts the times until you ride again." },
-      { "slider", "boatRange", "Show within this many yards of a dock", "boattimer", min = 30, max = 300, step = 10 },
+      { "slider", "boatRange", "Show within this many yards of a dock", "boattimer", min = 30, max = 500, step = 10 },
       { "check", "boatChat", "Say in chat when a departure or arrival is noted", "boattimer",
         tip = "So you can see it's learning. Type /lumen boats to see everything it knows." },
       { "slider", "boatSize", "Text size", "boattimer", min = 8, max = 28, step = 1 },

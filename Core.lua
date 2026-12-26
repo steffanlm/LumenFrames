@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-25 text-3"
+ns.BUILD = "2026-12-26 boats-300"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -109,7 +109,7 @@ ns.defaults = {
   dispelIconPos = "right",     -- big debuff icon on the bar: "right", "left", "center", "none"
   dispelIconSize = 24,
   boatTimer = true,            -- boat / zeppelin times near a learned dock
-  boatRange = 100, boatSize = 14,
+  boatRange = 300, boatSize = 14,
   boatChat = true,             -- say in chat when a boat departure / arrival is noted
   pomIndicator = true,         -- Prayer of Mending marker with jumps left
   npPom = true, npPomSize = 18, pomOnlyMine = true, pomPos = "HOTS", pomSize = 16, pomX = 0, pomY = 0,
@@ -458,6 +458,13 @@ f:SetScript("OnEvent", function(_, event, arg1)
       Unbump(d, names)
       for _, snap in pairs(d.profiles or {}) do if type(snap) == "table" then Unbump(snap, names) end end
       d.textUnbumpV1 = true
+    end
+    if not LumenFramesDB.boatRange300V1 then -- user: show boat times within 300 yards of the dock
+      if (LumenFramesDB.boatRange or 0) < 300 then LumenFramesDB.boatRange = 300 end
+      for _, snap in pairs(LumenFramesDB.profiles or {}) do
+        if type(snap) == "table" and (snap.boatRange or 0) < 300 then snap.boatRange = 300 end
+      end
+      LumenFramesDB.boatRange300V1 = true
     end
     if not LumenFramesDB.dispelSoftV1 then -- user: the chime was annoying too; a soft click
       if LumenFramesDB.dispelAlertSound == nil or LumenFramesDB.dispelAlertSound == "chime" or LumenFramesDB.dispelAlertSound == "ping" then

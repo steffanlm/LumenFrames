@@ -7,7 +7,7 @@
 --    saved, and staying aboard teaches how long it waits there.
 --  * Two departures from the same dock give the cycle time; after that the
 --    next departure is worked out from the last one seen.
--- Near a learned dock (default 100 yards) a small text shows when the next
+-- Near a learned dock (default 300 yards) a small text shows when the next
 -- boat arrives and leaves. Times are server-wide and saved for every
 -- character, but a server restart shifts the schedule until you ride again.
 local _, ns = ...
@@ -470,7 +470,7 @@ end
 
 -- Lines for timetable docks near you; also returns whether any matched.
 local function KnownLines(cont, x, y, now, lines)
-  local range = math.max(ns.db.boatRange or 100, KNOWN_MATCH)
+  local range = math.max(ns.db.boatRange or 300, KNOWN_MATCH)
   local any = false
   for _, ship in ipairs(SHIPS) do
     local n = #ship.stops
@@ -517,7 +517,7 @@ local function Update()
           if StopDist(st, d.cont, d.x, d.y) <= KNOWN_MATCH then isKnown = true end
         end
       end
-      if not isKnown and (d.dest or SourceFor(d)) and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 100) then
+      if not isKnown and (d.dest or SourceFor(d)) and d.cont == cont and math.sqrt((d.x - x) ^ 2 + (d.y - y) ^ 2) <= (db.boatRange or 300) then
         lines[#lines + 1] = Line(d, now)
       end
     end
