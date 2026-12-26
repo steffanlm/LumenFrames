@@ -339,13 +339,32 @@ function ns.AuraTooltip(icon)
     GameTooltip:Show()
     return
   end
-  local unit, id, ok = icon.auraUnit, icon.auraInstance, false
-  if unit and id then
-    local fn = icon.harmful and GameTooltip.SetUnitDebuffByAuraInstanceID
-      or GameTooltip.SetUnitBuffByAuraInstanceID
-    if fn then ok = pcall(fn, GameTooltip, unit, id) end
+  -- Show the aura as the game shows it on the unit ("+56 Stamina"), never
+  -- the spell's own tooltip (mana cost, cast time), which is what the user
+  -- saw on tracked icons (2026-12-26).
+  local fn = icon.harmful and GameTooltip.SetUnitDebuffByAuraInstanceID or GameTooltip.SetUnitBuffByAuraInstanceID
+  local function Try(unit, inst)
+    if not (fn and unit and inst) then return false end
+    GameTooltip:ClearLines()
+    local ok = pcall(fn, GameTooltip, unit, inst)
+    return ok and (GameTooltip:NumLines() or 0) > 0
   end
-  if not ok and icon.auraSpell then ok = pcall(GameTooltip.SetSpellByID, GameTooltip, icon.auraSpell) end
+  local ok = Try(icon.auraUnit, icon.auraInstance)
+  local spell, unit = icon.auraSpell, icon.lumenUnit or icon.auraUnit
+  if not ok and spell and unit and C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID then
+    -- Tracked icon: find the real aura on the unit, if the game lets us.
+    local okA, a = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, spell)
+    if okA and a then ok = Try(unit, a.auraInstanceID) end
+  end
+  if not ok and spell and C_Spell then
+    -- Last resort: the spell's description (what it does), not its cost.
+    GameTooltip:ClearLines()
+    local function Get(f) if f then local okF, v = pcall(f, spell); if okF then return v end end end
+    local name, desc = Get(C_Spell.GetSpellName), Get(C_Spell.GetSpellDescription)
+    if name then pcall(GameTooltip.AddLine, GameTooltip, name, 1, 1, 1) end
+    if desc then pcall(GameTooltip.AddLine, GameTooltip, desc, 1, 0.82, 0, true) end
+    ok = (GameTooltip:NumLines() or 0) > 0
+  end
   if ok then GameTooltip:Show() else GameTooltip:Hide() end
 end
 
@@ -425,7 +444,7 @@ end
 
 local function ShowAura(icon, unit, aura)
   -- What the hover tooltip needs (ids are passed as-is; secret is fine).
-  icon.auraUnit, icon.auraInstance, icon.auraSpell = unit, aura.auraInstanceID, aura.spellId
+  icon.auraUnit, icon.auraInstance, icon.auraSpell, icon.lumenUnit = unit, aura.auraInstanceID, aura.spellId, unit
   icon.tex:SetTexture(aura.icon) -- secret fileIDs are accepted here
   SetIconCooldown(icon, unit, aura)
   SetIconCount(icon, unit, aura)
@@ -610,7 +629,7 @@ local function UpdateEnemyAuras(btn, unit, cfg)
       if shown >= cfg.maxDebuffs then break end
       shown = shown + 1
       local icon = btn.debuffs[shown]
-      icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
+      icon.auraUnit, icon.auraInstance, icon.auraSpell, icon.lumenUnit = nil, nil, e.id, unit
       icon.tex:SetTexture(e.icon)
       icon.cd:Clear()
       if e.dur > 0 then icon.cd:SetCooldown(e.start, e.dur) end
@@ -827,7 +846,7 @@ function ns.UpdateAuras(btn)
         or (POM_IDS[e.id] and db.pomIndicator ~= false and btn.pom and btn.pom:IsShown()) -- has its own icon
       local icon = not skip and Slot(long)
       if icon then
-        icon.auraUnit, icon.auraInstance, icon.auraSpell = nil, nil, e.id
+        icon.auraUnit, icon.auraInstance, icon.auraSpell, icon.lumenUnit = nil, nil, e.id, unit
       icon.tex:SetTexture(e.icon)
         icon.cd:Clear()
         if e.dur > 0 then icon.cd:SetCooldown(e.start, e.dur) end
