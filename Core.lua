@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-26 tankhots-1"
+ns.BUILD = "2026-12-26 hotfade-2"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -197,7 +197,7 @@ ns.defaults = {
   critPredFull = true, colorCritPred = { r = 1, g = 0.85, b = 0.3 },
   partyDotPrediction = true, partyDotAlpha = 0.75, colorPartyDotPred = { r = 0.75, g = 0.1, b = 0.1 },
   hotPredColorMode = "gradient", -- "gradient" (red to green), "perhot", "single"
-  colorHotGradStart = { r = 0.3, g = 0.95, b = 0.45 }, colorHotGradEnd = { r = 1.0, g = 0.45, b = 0.2 },
+  colorHotGradStart = { r = 1.0, g = 0.45, b = 0.2 }, colorHotGradEnd = { r = 0.3, g = 0.95, b = 0.45 },
   colorHotPred1 = { r = 0.30, g = 0.95, b = 0.45 }, colorHotPred2 = { r = 0.20, g = 0.85, b = 0.85 },
   colorHotPred3 = { r = 0.75, g = 0.95, b = 0.25 }, colorHotPred4 = { r = 0.35, g = 0.60, b = 1.00 },
   colorHotPred5 = { r = 1.00, g = 0.85, b = 0.35 },
@@ -466,6 +466,16 @@ f:SetScript("OnEvent", function(_, event, arg1)
         if type(snap) == "table" and (snap.boatRange or 0) < 300 then snap.boatRange = 300 end
       end
       LumenFramesDB.boatRange300V1 = true
+    end
+    if not LumenFramesDB.hotGradFlip2V1 then -- user (2026-12-26): fade "turning the wrong way" -> red by the health, green far out
+      local function Swap(t)
+        if type(t) == "table" and t.colorHotGradStart and t.colorHotGradEnd then
+          t.colorHotGradStart, t.colorHotGradEnd = t.colorHotGradEnd, t.colorHotGradStart
+        end
+      end
+      Swap(LumenFramesDB)
+      for _, snap in pairs(LumenFramesDB.profiles or {}) do Swap(snap) end
+      LumenFramesDB.hotGradFlip2V1 = true
     end
     if not LumenFramesDB.dispelSoftV1 then -- user: the chime was annoying too; a soft click
       if LumenFramesDB.dispelAlertSound == nil or LumenFramesDB.dispelAlertSound == "chime" or LumenFramesDB.dispelAlertSound == "ping" then
