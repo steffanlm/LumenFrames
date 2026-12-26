@@ -541,6 +541,8 @@ local SECTIONS = {
       { "check", "partyShowBuffs", "Show buffs", "style" },
       { "check", "partyHotsOnly", "Only HoTs (hide Fortitude, Mark of the Wild and other long buffs)", "refresh",
         tip = "Buffs of 5 minutes or more are hidden. Prayer of Mending has its own icon in the HoT row." },
+      { "check", "tankAllHots", "On tanks: HoTs from every healer (green border)", "refresh",
+        tip = "Out of combat they are read live. In combat the game hides party buffs, so the ones seen before the pull are shown until they would run out; HoTs other healers cast during the fight can't be seen." },
       { "check", "partyAllBuffs", "Show other people's buffs and HoTs too", "refresh",
         tip = "Off: only what you cast." },
       { "check", "partySplitBuffs", "Long buffs (Fortitude...) on their own line, HoTs on another", "style",

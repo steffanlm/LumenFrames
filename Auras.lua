@@ -456,6 +456,17 @@ end
 ---------------------------------------------------------------------------
 local POM_IDS = { [41635] = true, [33076] = true, [225275] = true }
 local POM_ICON = 135944
+-- Is this aura Prayer of Mending? By id or name; nil when both are hidden.
+local function IsPomAura(a)
+  local id, name = Readable(a.spellId), Readable(a.name)
+  if id == nil and name == nil then return nil end
+  return (id and POM_IDS[id]) or name == "Prayer of Mending" or false
+end
+-- HoTs from any healer, shown on tanks (user ask 2026-12-26). By name, so
+-- every rank matches.
+local HOT_NAMES = { ["Renew"] = true, ["Rejuvenation"] = true, ["Regrowth"] = true, ["Lifebloom"] = true,
+  ["Wild Growth"] = true, ["Riptide"] = true, ["Earth Shield"] = true, ["Earthliving"] = true,
+  ["Tranquility"] = true, ["Gift of the Naaru"] = true, ["First Aid"] = true, ["Holy Word: Renew"] = true }
 
 local function PomWidget(btn)
   if btn.pom then return btn.pom end
@@ -822,6 +833,7 @@ function ns.UpdateAuras(btn)
     btn.buffReadRefused = nil
     local hotsOnly = party and db.partyHotsOnly ~= false
     local pomId = db.pomIndicator ~= false and btn.pomInstance
+    local pomShown = db.pomIndicator ~= false and btn.pom and btn.pom:IsShown()
     for _, aura in ipairs(mine) do
       -- Only yours unless "all": some clients ignore the PLAYER filter token
       -- (Battle Shout showed on party frames, 2026-12-25).
@@ -829,6 +841,7 @@ function ns.UpdateAuras(btn)
       local long = IsLongBuff(btn, aura)
       local skip = notMine or (party and IsTracking(btn, aura)) or (hotsOnly and long)
         or (pomId and Readable(aura.auraInstanceID) == pomId) -- shown by its own marker
+        or (pomShown and IsPomAura(aura)) -- same, when the instance id is hidden (PoM showed twice, 2026-12-26)
       local icon = not skip and Slot(split and long)
       if icon then
         ShowAura(icon, unit, aura)
@@ -856,6 +869,65 @@ function ns.UpdateAuras(btn)
         icon:Show()
       end
     end
+  end
+  -- Tanks: HoTs from other healers too (green border). Out of combat they
+  -- are read and remembered with their end time; in combat, when the game
+  -- hides party buffs, the remembered ones show until they would run out
+  -- (a refresh or dispel by someone else in combat can't be seen).
+  if party and not all and btn.roleName == "TANK" and db.tankAllHots ~= false then
+    btn.otherHots = btn.otherHots or {}
+    local live = QueryAuras(unit, "HELPFUL", 40)
+    local list = {}
+    local shownInst = {} -- never repeat an icon your own row already shows
+    for i = 1, b do local iid = Readable(btn.buffs[i].auraInstance) if iid then shownInst[iid] = true end end
+    if live then
+      local readable = false
+      for _, a in ipairs(live) do
+        local name = Readable(a.name)
+        if name then readable = true end
+        local iid = Readable(a.auraInstanceID)
+        local own = IsMine(a) == true or (iid and (shownInst[iid] or (btn.mineIds and btn.mineIds[iid] == true)))
+        if name and HOT_NAMES[name] and not own and not IsPomAura(a) then list[#list + 1] = a end
+      end
+      if readable then
+        wipe(btn.otherHots)
+        for _, a in ipairs(list) do
+          local dur, exp = Readable(a.duration), Readable(a.expirationTime)
+          btn.otherHots[#btn.otherHots + 1] = { icon = a.icon, dur = dur or 0, exp = exp or 0,
+            spell = Readable(a.spellId), inst = Readable(a.auraInstanceID) }
+        end
+      else
+        list = nil
+      end
+    end
+    local function Border(icon) icon:SetBackdropBorderColor(0.1, 0.6, 0.15, 1) end
+    if list then
+      for _, a in ipairs(list) do
+        local icon = Slot(false)
+        if not icon then break end
+        ShowAura(icon, unit, a)
+        Border(icon)
+        icon.lumenWhy = "other healer's HoT (tank)"
+      end
+    else
+      local now = GetTime()
+      for _, e in ipairs(btn.otherHots) do
+        if e.exp == 0 or e.exp > now then
+          local icon = Slot(false)
+          if not icon then break end
+          icon.auraUnit, icon.auraInstance, icon.auraSpell, icon.lumenUnit = unit, e.inst, e.spell, unit
+          icon.tex:SetTexture(e.icon)
+          icon.cd:Clear()
+          if e.dur > 0 and e.exp > 0 then icon.cd:SetCooldown(e.exp - e.dur, e.dur) end
+          icon.count:SetText("")
+          Border(icon)
+          icon.lumenWhy = "other healer's HoT (remembered)"
+          icon:Show()
+        end
+      end
+    end
+  elseif btn.otherHots then
+    wipe(btn.otherHots)
   end
   for i = b + 1, #btn.buffs do btn.buffs[i]:Hide() end
   if btn.buffs2 then for i = b2 + 1, #btn.buffs2 do btn.buffs2[i]:Hide() end end

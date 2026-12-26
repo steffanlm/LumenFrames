@@ -1,7 +1,7 @@
 -- Lumen Frames: core, saved settings, events, slash commands.
 local ADDON, ns = ...
 ns.name = ADDON
-ns.BUILD = "2026-12-26 boats-300"
+ns.BUILD = "2026-12-26 tankhots-1"
 
 ---------------------------------------------------------------------------
 -- Secret-value helpers (Midnight 12.x)
@@ -281,6 +281,7 @@ ns.defaults = {
   targetMaxDebuffs = 6, targetMaxBuffs = 6,
   targetAllBuffs = false,
   partySplitBuffs = true,      -- party frames: HoTs on one line, long buffs (Fortitude...) on another
+  tankAllHots = true,          -- tanks: HoTs from every healer
   partyAllBuffs = false, partyHotsOnly = true,       -- party frames: every buff (Fortitude, Mark of the Wild...), not only yours       -- friendly target: every buff, not only yours
   targetDebuffPos = "below", targetBuffPos = "below",
   targetCastbar = true, targetCastHeight = 14,
