@@ -1468,7 +1468,9 @@ function ns.RestyleButton(btn)
   StyleCorners(btn.power, math.min(r, math.floor((btn.power:GetHeight() or 0) / 2)))
   -- Icon rows. Positions: inside, below, above, left, right, free (player only).
   local c = ComputeCfg(btn)
-  local gap = c.bordered and 9 or 3
+  -- Outside rows clear the aggro border (4 px out, 2 px thick); user saw
+  -- buffs under it (2026-12-26). auraGap adds more room (setting).
+  local gap = (c.bordered and 9 or 7) + (db.auraGap or 0)
   local leftEdge = (btn.portrait and btn.portrait:IsShown() and not btn.portraitRight) and btn.portrait or btn
   local dpos, bpos = c.debuffPos, c.buffPos
   if dpos == "free" and not btn.debuffAnchor then dpos = "below" end

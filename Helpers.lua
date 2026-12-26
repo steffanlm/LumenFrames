@@ -113,13 +113,13 @@ function ns.PlaceMissing(btn)
   -- Outside spots: the nudges start from 0 there (inside defaults are 6 / 1).
   local ox, oy = (x or 6) - 6, (y or 1) - 1
   if where == "above" then
-    btn.missing:SetPoint("BOTTOMLEFT", rel, "TOPLEFT", ox, 3 + oy)
+    btn.missing:SetPoint("BOTTOMLEFT", rel, "TOPLEFT", ox, 7 + (ns.db.auraGap or 0) + oy)
   elseif where == "below" then
-    btn.missing:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", ox + (rel ~= btn and (rel:GetLeft() or 0) - (btn:GetLeft() or 0) or 0), -3 + oy)
+    btn.missing:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", ox + (rel ~= btn and (rel:GetLeft() or 0) - (btn:GetLeft() or 0) or 0), -(7 + (ns.db.auraGap or 0)) + oy)
   elseif where == "left" then
-    btn.missing:SetPoint("RIGHT", btn, "LEFT", -3 + ox, oy)
+    btn.missing:SetPoint("RIGHT", btn, "LEFT", -(7 + (ns.db.auraGap or 0)) + ox, oy)
   elseif where == "right" then
-    btn.missing:SetPoint("LEFT", btn, "RIGHT", 3 + ox, oy)
+    btn.missing:SetPoint("LEFT", btn, "RIGHT", 7 + (ns.db.auraGap or 0) + ox, oy)
   else
     btn.missing:SetPoint(pos, rel, pos, x or 6, y or 1)
   end
